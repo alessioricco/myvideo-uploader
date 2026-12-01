@@ -221,3 +221,10 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# YouTube uploader local state and credentials
+.youtube-uploader/
+youtube-uploader.toml
+client_secret*.json
+token.json
+*.sqlite3

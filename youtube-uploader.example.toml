@@ -1,0 +1,30 @@
+[state]
+database_path = ".youtube-uploader/state.sqlite3"
+
+[youtube]
+client_secrets_file = "client_secret.json"
+token_file = ".youtube-uploader/token.json"
+privacy_status = "private"
+default_language = "en"
+default_made_for_kids = false
+contains_synthetic_media = false
+
+[playlists]
+science = "PLxxxxxxxxxxxxxxxx"
+history = "PLyyyyyyyyyyyyyyyy"
+
+[llm]
+provider = "offline"
+model = ""
+enabled = false
+
+[llm.openai]
+api_key_env = "OPENAI_API_KEY"
+
+[llm.anthropic]
+api_key_env = "ANTHROPIC_API_KEY"
+
+[metadata]
+title_max_length = 100
+description_max_length = 5000
+max_tags = 20

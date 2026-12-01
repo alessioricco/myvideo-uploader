@@ -1,0 +1,40 @@
+from pathlib import Path
+
+from youtube_uploader.config import AppConfig
+from youtube_uploader.discovery import discover
+from youtube_uploader.metadata import deterministic_metadata, validate_metadata
+from youtube_uploader.models import GeneratedMetadata
+
+
+def test_deterministic_metadata(content_folder: Path) -> None:
+    folder = discover(content_folder)[0]
+    metadata = deterministic_metadata(folder, AppConfig())
+    assert metadata.title == "Black Holes"
+    assert metadata.description == "A detailed description."
+
+
+def test_json_overrides_have_precedence(content_folder: Path) -> None:
+    (content_folder / "override.json").write_text(
+        '{"title":"Override","description":"Custom text","tags":["x"],'
+        '"language":"it","made_for_kids":true}',
+        encoding="utf-8",
+    )
+    folder = discover(content_folder)[0]
+    metadata = deterministic_metadata(folder, AppConfig())
+    assert metadata.title == "Override"
+    assert metadata.description == "Custom text"
+    assert metadata.tags == ["x"]
+    assert metadata.language == "it"
+    assert metadata.made_for_kids is True
+
+
+def test_malformed_metadata_is_rejected() -> None:
+    config = AppConfig()
+    try:
+        validate_metadata(
+            GeneratedMetadata(title="", description="x", tags=[]),
+            config,
+        )
+    except ValueError:
+        return
+    raise AssertionError("Empty title should fail")
