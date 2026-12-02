@@ -1,22 +1,33 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 from typing import Annotated
 
 import typer
 
-from .config import ConfigError, load_config
+from .config import AppConfig, ConfigError, load_config
 from .discovery import discover
-from .models import ValidationIssue
-from .state import StateStore, content_fingerprint
+from .models import ContentFolder, ValidationIssue
+from .state import StateStore
 from .validation import validate_folders
-from .workflow import build_plans
+from .workflow import (
+    DONE_STATUSES,
+    ItemOutcome,
+    RunInterrupted,
+    build_plans,
+    describe_prior,
+    execute_retry,
+    execute_uploads,
+    find_already_uploaded,
+    retry_blocker,
+    split_valid,
+)
+from .youtube_client import YouTubeClient
 
 app = typer.Typer(add_completion=False, help="Local, manual YouTube uploader")
 
 
-def _config_or_exit(config_path: str | None) -> object:
+def _config_or_exit(config_path: str | None) -> AppConfig:
     try:
         return load_config(config_path)
     except ConfigError as exc:
@@ -130,6 +141,32 @@ def validate(
         raise typer.Exit(code=2)
 
 
+def _prepare(
+    path: str,
+    category: str | None,
+    app_config: AppConfig,
+    skip_invalid: bool,
+) -> tuple[list[ContentFolder], list[ValidationIssue], dict[str, str], dict[str, dict]]:
+    """Local-only preparation: discover, validate, fingerprint, and check prior uploads."""
+    folders = discover(path, category)
+    valid, errors = split_valid(folders, app_config)
+    if errors and not skip_invalid:
+        raise ValueError(
+            "; ".join(f"{issue.folder}: {issue.message}" for issue in errors)
+            + " (fix these, or pass --skip-invalid to process only the valid folders)"
+        )
+    store = StateStore.open_existing(app_config.state.database_path)
+    fingerprints, prior = find_already_uploaded(valid, store)
+    return valid, errors, fingerprints, prior
+
+
+def _report_skips(errors: list[ValidationIssue], prior: dict[str, dict]) -> None:
+    for issue in errors:
+        typer.echo(f"skipped (invalid): {issue.folder}: {issue.message}", err=True)
+    for folder, existing in prior.items():
+        typer.echo(f"skipped (duplicate): {folder}: {describe_prior(existing)}")
+
+
 @app.command("plan")
 def plan(
     path: Annotated[str, typer.Argument(help="Root, category, or content folder")],
@@ -144,14 +181,20 @@ def plan(
     dry_run: Annotated[
         bool, typer.Option("--dry-run", help="Do not create state or call APIs")
     ] = True,
+    skip_invalid: Annotated[
+        bool, typer.Option("--skip-invalid", help="Plan only the valid folders")
+    ] = False,
     json_output: Annotated[bool, typer.Option("--json", help="JSON output")] = False,
 ) -> None:
-    """Prepare a local plan without network calls or state mutation."""
+    """Prepare a local plan without network calls or state mutation.
+
+    Folders already uploaded (per local state) are excluded from the plan and schedule."""
     app_config = _config_or_exit(config)
     try:
-        folders = discover(path, category)
+        valid, errors, _, prior = _prepare(path, category, app_config, skip_invalid)
+        to_plan = [folder for folder in valid if str(folder.folder) not in prior]
         plans = build_plans(
-            folders,
+            to_plan,
             app_config,
             publish_at=publish_at,
             interval_hours=interval_hours,
@@ -163,14 +206,64 @@ def plan(
 
     payload = [item.model_dump(mode="json") for item in plans]
     if json_output:
-        typer.echo(json.dumps(payload, indent=2))
+        typer.echo(
+            json.dumps(
+                {
+                    "plans": payload,
+                    "skipped_duplicates": {k: describe_prior(v) for k, v in prior.items()},
+                    "invalid": _json_issues(errors),
+                },
+                indent=2,
+            )
+        )
     else:
+        _report_skips(errors, prior)
         for item in payload:
             typer.echo(f"folder: {item['folder']}")
             typer.echo(f"  title: {item['metadata']['title']}")
             typer.echo(f"  playlist: {item['playlist_id'] or 'none'}")
             typer.echo(f"  publish_at: {item['publish_at'] or 'not scheduled'}")
             typer.echo(f"  privacy: {item['privacy_status']}")
+    if errors:
+        raise typer.Exit(code=2)
+
+
+def _make_client(app_config: AppConfig) -> YouTubeClient:
+    from .youtube_client import YouTubeAdapter
+
+    return YouTubeAdapter(app_config.youtube.client_secrets_file, app_config.youtube.token_file)
+
+
+def _authenticate_or_exit(client: YouTubeClient) -> None:
+    try:
+        client.authenticate()
+    except Exception as exc:
+        typer.echo(f"YouTube authentication failed: {exc}", err=True)
+        raise typer.Exit(code=3) from exc
+
+
+def _print_outcomes(outcomes: list[ItemOutcome]) -> None:
+    for outcome in outcomes:
+        video = f" video={outcome.video_id}" if outcome.video_id else ""
+        message = f": {outcome.message}" if outcome.message else ""
+        typer.echo(
+            f"{outcome.status}: {outcome.folder}{video}{message}",
+            err=outcome.status in {"failed", "partial", "uncertain", "blocked"},
+        )
+    counts: dict[str, int] = {}
+    for outcome in outcomes:
+        counts[outcome.status] = counts.get(outcome.status, 0) + 1
+    summary = ", ".join(f"{count} {status}" for status, count in sorted(counts.items()))
+    typer.echo(f"Summary: {summary or 'nothing processed'}")
+
+
+def _exit_code(outcomes: list[ItemOutcome], invalid: bool = False) -> int:
+    statuses = {outcome.status for outcome in outcomes}
+    if statuses & {"uncertain", "blocked"}:
+        return 4
+    if statuses & {"failed", "partial"}:
+        return 1
+    return 2 if invalid else 0
 
 
 @app.command("upload")
@@ -188,13 +281,30 @@ def upload(
         bool, typer.Option("--dry-run", help="Do not authenticate or upload")
     ] = False,
     yes: Annotated[bool, typer.Option("--yes", help="Confirm live upload")] = False,
+    skip_invalid: Annotated[
+        bool,
+        typer.Option("--skip-invalid", help="Upload the valid folders and report invalid ones"),
+    ] = False,
 ) -> None:
-    """Upload valid folders privately, unless --dry-run is set."""
+    """Upload valid folders privately, unless --dry-run is set.
+
+    Folders already uploaded (same folder or identical content in local state) are skipped."""
     app_config = _config_or_exit(config)
     try:
-        folders = discover(path, category)
+        valid, errors, fingerprints, prior = _prepare(path, category, app_config, skip_invalid)
+    except (ValueError, RuntimeError) as exc:
+        typer.echo(f"Upload validation error: {exc}", err=True)
+        raise typer.Exit(code=2) from exc
+    to_upload = [folder for folder in valid if str(folder.folder) not in prior]
+
+    if not dry_run and not yes:
+        # Checked before planning so that no LLM call happens without confirmation.
+        typer.echo("Live upload refused: pass --yes to confirm.", err=True)
+        raise typer.Exit(code=2)
+
+    try:
         plans = build_plans(
-            folders,
+            to_upload,
             app_config,
             publish_at=publish_at,
             interval_hours=interval_hours,
@@ -204,102 +314,44 @@ def upload(
         typer.echo(f"Upload planning error: {exc}", err=True)
         raise typer.Exit(code=2) from exc
 
+    _report_skips(errors, prior)
     if dry_run:
         for item in plans:
-            typer.echo(f"dry-run: {item.folder}: {item.metadata.title}")
-        return
+            when = item.publish_at.isoformat() if item.publish_at else "not scheduled"
+            typer.echo(f"dry-run: {item.folder}: {item.metadata.title} (publish_at: {when})")
+        raise typer.Exit(code=2 if errors else 0)
 
-    if not yes:
-        typer.echo("Live upload refused: pass --yes to confirm.", err=True)
-        raise typer.Exit(code=2)
+    if not plans:
+        typer.echo("Nothing to upload.")
+        raise typer.Exit(code=2 if errors else 0)
 
-    schedule_warning = "with scheduled publication" if publish_at else "without scheduling"
+    schedule_warning = (
+        "with scheduled publication"
+        if publish_at or any(plan.publish_at for plan in plans)
+        else "without scheduling"
+    )
     typer.echo(
         f"WARNING: This will privately upload {len(plans)} folder(s) {schedule_warning}. "
         "No video will be made public by this tool."
     )
 
+    client = _make_client(app_config)
+    _authenticate_or_exit(client)
     store = StateStore(app_config.state.database_path)
     run_id = store.create_run("upload", dry_run=False)
-    failures = 0
-    from .youtube_client import YouTubeAdapter
-
-    client = YouTubeAdapter(
-        app_config.youtube.client_secrets_file,
-        app_config.youtube.token_file,
-    )
-
-    for folder, plan in zip(folders, plans, strict=True):
-        fingerprint = content_fingerprint(
-            [*folder.mp4, *folder.txt, *folder.thumbnails, *folder.json]
+    typer.echo(f"run: {run_id}")
+    try:
+        outcomes = execute_uploads(to_upload, plans, fingerprints, store, client, run_id)
+    except RunInterrupted as exc:
+        _print_outcomes(exc.outcomes)
+        typer.echo(
+            f"Interrupted. Progress is saved; inspect with `status --run-id {run_id}` "
+            f"and resume with `retry --run-id {run_id}`.",
+            err=True,
         )
-        item_id = store.create_item(
-            run_id,
-            str(folder.folder),
-            fingerprint,
-            plan.category,
-            plan.playlist_id,
-            plan.metadata.model_dump(),
-            plan.publish_at.isoformat() if plan.publish_at else None,
-            "uploading",
-        )
-        try:
-            video_id = client.upload_video(
-                Path(plan.mp4),
-                plan.metadata.title,
-                plan.metadata.description,
-                plan.metadata.tags,
-                plan.metadata.language,
-                plan.metadata.made_for_kids,
-                plan.metadata.contains_synthetic_media,
-                plan.publish_at.isoformat() if plan.publish_at else None,
-            )
-            store.update_item(item_id, "uploaded", youtube_video_id=video_id)
-            store.add_event(run_id, item_id, "video_upload", "success")
-
-            client.upload_thumbnail(video_id, Path(plan.thumbnail))
-            store.update_item(item_id, "thumbnail_uploaded", thumbnail_state="uploaded")
-            store.add_event(run_id, item_id, "thumbnail", "success")
-
-            if plan.playlist_id:
-                try:
-                    client.insert_playlist(video_id, plan.playlist_id)
-                    store.update_item(item_id, "playlist_inserted", playlist_state="inserted")
-                    store.add_event(run_id, item_id, "playlist", "success")
-                except Exception as exc:
-                    store.update_item(
-                        item_id,
-                        "playlist_pending",
-                        playlist_state="failed",
-                        error_class=type(exc).__name__,
-                        safe_error=str(exc),
-                        failed_at="datetime('now')",
-                    )
-                    store.add_event(run_id, item_id, "playlist", "failed", str(exc))
-                    failures += 1
-            else:
-                store.update_item(item_id, "completed")
-        except Exception as exc:
-            failures += 1
-            store.update_item(
-                item_id,
-                "failed",
-                error_class=type(exc).__name__,
-                safe_error=str(exc),
-                failed_at="datetime('now')",
-            )
-            store.add_event(run_id, item_id, "video_upload", "failed", str(exc))
-            typer.echo(f"failed: {folder.folder}: {exc}", err=True)
-        else:
-            if plan.playlist_id:
-                current = store.get_item_by_folder(str(folder.folder))
-                if current and current["status"] != "playlist_pending":
-                    store.update_item(item_id, "completed")
-            typer.echo(f"uploaded: {folder.folder}")
-
-    store.update_run_status(run_id, "completed" if failures == 0 else "partial_failure")
-    if failures:
-        raise typer.Exit(code=1)
+        raise typer.Exit(code=4) from exc
+    _print_outcomes(outcomes)
+    raise typer.Exit(code=_exit_code(outcomes, invalid=bool(errors)))
 
 
 @app.command("status")
@@ -338,99 +390,96 @@ def retry(
     dry_run: Annotated[bool, typer.Option("--dry-run", help="Report retry plan only")] = False,
     yes: Annotated[bool, typer.Option("--yes", help="Confirm live retry")] = False,
     allow_uncertain_retry: Annotated[
-        bool, typer.Option("--allow-uncertain-retry", help="Permit uncertain remote retry")
+        bool,
+        typer.Option(
+            "--allow-uncertain-retry",
+            help="Re-upload items whose earlier upload may have succeeded (duplicate risk)",
+        ),
+    ] = False,
+    allow_changed_content: Annotated[
+        bool,
+        typer.Option(
+            "--allow-changed-content",
+            help="Retry even though the folder's files changed since the original run",
+        ),
     ] = False,
 ) -> None:
-    """Retry unfinished stages without duplicating a known video upload."""
+    """Retry unfinished stages without duplicating a known video upload.
+
+    Re-uploads reuse the metadata and publish time stored with the original run."""
     if not run_id and not folder:
         typer.echo("Retry requires --run-id or --folder.", err=True)
         raise typer.Exit(code=2)
     app_config = _config_or_exit(config)
-    store = StateStore(app_config.state.database_path)
+    store = StateStore.open_existing(app_config.state.database_path)
+    if store is None:
+        typer.echo("No state database found; nothing to retry.", err=True)
+        raise typer.Exit(code=2)
 
     if run_id:
         rows = store.list_status(run_id)
+        items = [item for row in rows for item in row["items"]]
+        if not rows:
+            typer.echo(f"Run not found: {run_id}", err=True)
+            raise typer.Exit(code=2)
     else:
-        item = store.get_item_by_folder(folder or "")
-        rows = [{"run": {"id": item["run_id"]}, "items": [item]}] if item else []
+        found = store.get_item_by_folder(folder or "")
+        if not found:
+            typer.echo(f"No recorded upload for folder: {folder}", err=True)
+            raise typer.Exit(code=2)
+        items = [found]
 
+    pending = [item for item in items if item["status"] not in DONE_STATUSES]
     if dry_run:
-        for row in rows:
-            for item in row["items"]:
-                typer.echo(
-                    f"{item['folder_path']}: {item['status']} "
-                    f"video={item['youtube_video_id'] or 'none'}"
-                )
+        for item in items:
+            if item["status"] in DONE_STATUSES:
+                action = "nothing to do"
+            else:
+                blocker = retry_blocker(item, allow_uncertain_retry)
+                if blocker:
+                    action = f"blocked: {blocker}"
+                elif not item["youtube_video_id"]:
+                    action = "would re-upload video, then thumbnail/playlist"
+                else:
+                    steps = []
+                    if item["thumbnail_state"] != "uploaded":
+                        steps.append("thumbnail")
+                    if item["playlist_id"] and item["playlist_state"] != "inserted":
+                        steps.append("playlist")
+                    action = "would retry " + (", ".join(steps) or "nothing")
+            typer.echo(
+                f"{item['folder_path']}: {item['status']} "
+                f"video={item['youtube_video_id'] or 'none'} -> {action}"
+            )
+        return
+    if not pending:
+        typer.echo("Nothing to retry.")
         return
     if not yes:
         typer.echo("Live retry refused: pass --yes to confirm.", err=True)
         raise typer.Exit(code=2)
 
-    from .youtube_client import YouTubeAdapter
-
-    client = YouTubeAdapter(
-        app_config.youtube.client_secrets_file,
-        app_config.youtube.token_file,
-    )
-    failures = 0
-    for row in rows:
-        run_id_value = row["run"]["id"]
-        for item in row["items"]:
-            item_id = item["id"]
-            video_id = item["youtube_video_id"]
-            folder_path = Path(item["folder_path"])
-            try:
-                if not video_id:
-                    if item["status"] == "uncertain" and not allow_uncertain_retry:
-                        raise RuntimeError(
-                            "Remote state is uncertain; pass --allow-uncertain-retry"
-                        )
-                    folders = discover(folder_path, item["category"])
-                    plans = build_plans(folders, app_config)
-                    if not plans:
-                        raise RuntimeError("Folder is no longer discoverable")
-                    plan = plans[0]
-                    video_id = client.upload_video(
-                        Path(plan.mp4),
-                        plan.metadata.title,
-                        plan.metadata.description,
-                        plan.metadata.tags,
-                        plan.metadata.language,
-                        plan.metadata.made_for_kids,
-                        plan.metadata.contains_synthetic_media,
-                        plan.publish_at.isoformat() if plan.publish_at else None,
-                    )
-                    store.update_item(item_id, "uploaded", youtube_video_id=video_id)
-                    store.add_event(run_id_value, item_id, "video_upload", "success")
-
-                if item["thumbnail_state"] != "uploaded":
-                    folders = discover(folder_path, item["category"])
-                    if not folders or not folders[0].thumbnails:
-                        raise RuntimeError("Thumbnail is no longer available")
-                    client.upload_thumbnail(video_id, folders[0].thumbnails[0])
-                    store.update_item(item_id, "thumbnail_uploaded", thumbnail_state="uploaded")
-                    store.add_event(run_id_value, item_id, "thumbnail", "success")
-
-                if item["playlist_id"] and item["playlist_state"] != "inserted":
-                    client.insert_playlist(video_id, item["playlist_id"])
-                    store.update_item(item_id, "completed", playlist_state="inserted")
-                    store.add_event(run_id_value, item_id, "playlist", "success")
-                else:
-                    store.update_item(item_id, "completed")
-                typer.echo(f"retried: {item['folder_path']}")
-            except Exception as exc:
-                failures += 1
-                store.update_item(
-                    item_id,
-                    "failed",
-                    error_class=type(exc).__name__,
-                    safe_error=str(exc),
-                    failed_at="datetime('now')",
-                )
-                store.add_event(run_id_value, item_id, "retry", "failed", str(exc))
-                typer.echo(f"failed: {item['folder_path']}: {exc}", err=True)
-    if failures:
-        raise typer.Exit(code=1)
+    client = _make_client(app_config)
+    _authenticate_or_exit(client)
+    try:
+        outcomes = execute_retry(
+            pending,
+            store,
+            client,
+            app_config,
+            allow_uncertain=allow_uncertain_retry,
+            allow_changed_content=allow_changed_content,
+        )
+    except RunInterrupted as exc:
+        _print_outcomes(exc.outcomes)
+        typer.echo("Interrupted. Progress is saved; run `retry` again to resume.", err=True)
+        raise typer.Exit(code=4) from exc
+    for touched_run in {item["run_id"] for item in pending}:
+        run_items = [item for row in store.list_status(touched_run) for item in row["items"]]
+        if all(item["status"] in DONE_STATUSES for item in run_items):
+            store.update_run_status(touched_run, "completed")
+    _print_outcomes(outcomes)
+    raise typer.Exit(code=_exit_code(outcomes))
 
 
 def main() -> None:

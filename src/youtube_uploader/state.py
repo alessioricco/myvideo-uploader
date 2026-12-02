@@ -8,9 +8,15 @@ from hashlib import sha256
 from pathlib import Path
 
 SCHEMA_VERSION = 1
+NOW_SQL = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
 
 
 class StateStore:
+    @classmethod
+    def open_existing(cls, database_path: str | Path) -> StateStore | None:
+        """Open the database only if it already exists; never creates files."""
+        return cls(database_path) if Path(database_path).is_file() else None
+
     def __init__(self, database_path: str | Path):
         self.database_path = Path(database_path)
         self.database_path.parent.mkdir(parents=True, exist_ok=True)
@@ -85,7 +91,7 @@ class StateStore:
         with self._connect() as connection:
             connection.execute(
                 "INSERT INTO runs(id, kind, dry_run, status, created_at, updated_at) "
-                "VALUES (?, ?, ?, 'pending', datetime('now'), datetime('now'))",
+                f"VALUES (?, ?, ?, 'pending', {NOW_SQL}, {NOW_SQL})",
                 (run_id, kind, int(dry_run)),
             )
         return run_id
@@ -107,7 +113,7 @@ class StateStore:
                 "INSERT INTO content_items("
                 "id, run_id, folder_path, fingerprint, category, playlist_id, metadata_json, "
                 "publish_at, status, created_at, updated_at"
-                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))",
+                f") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, {NOW_SQL}, {NOW_SQL})",
                 (
                     item_id,
                     run_id,
@@ -131,7 +137,7 @@ class StateStore:
             "safe_error",
             "failed_at",
         }
-        assignments = ["status = ?", "updated_at = datetime('now')"]
+        assignments = ["status = ?", f"updated_at = {NOW_SQL}"]
         values: list[object] = [status]
         for key, value in fields.items():
             if key in allowed:
@@ -154,14 +160,14 @@ class StateStore:
         with self._connect() as connection:
             connection.execute(
                 "INSERT INTO events(run_id, item_id, stage, status, safe_message, created_at) "
-                "VALUES (?, ?, ?, ?, ?, datetime('now'))",
+                f"VALUES (?, ?, ?, ?, ?, {NOW_SQL})",
                 (run_id, item_id, stage, status, safe_message),
             )
 
     def update_run_status(self, run_id: str, status: str) -> None:
         with self._connect() as connection:
             connection.execute(
-                "UPDATE runs SET status = ?, updated_at = datetime('now') WHERE id = ?",
+                f"UPDATE runs SET status = ?, updated_at = {NOW_SQL} WHERE id = ?",
                 (status, run_id),
             )
 
@@ -176,7 +182,7 @@ class StateStore:
             result = []
             for run in rows:
                 items = connection.execute(
-                    "SELECT * FROM content_items WHERE run_id = ? ORDER BY created_at",
+                    "SELECT * FROM content_items WHERE run_id = ? ORDER BY created_at, rowid",
                     (run["id"],),
                 ).fetchall()
                 result.append(
@@ -190,9 +196,22 @@ class StateStore:
     def get_item_by_folder(self, folder: str) -> dict | None:
         with self._connect() as connection:
             row = connection.execute(
-                "SELECT * FROM content_items WHERE folder_path = ? "
-                "ORDER BY created_at DESC LIMIT 1",
+                "SELECT * FROM content_items WHERE folder_path = ? AND status != 'skipped' "
+                "ORDER BY created_at DESC, rowid DESC LIMIT 1",
                 (str(Path(folder).resolve()),),
+            ).fetchone()
+            return dict(row) if row else None
+
+    def find_prior_upload(self, folder: str, fingerprint: str) -> dict | None:
+        """Latest live item for this folder or identical content that has (or may have) a
+        YouTube video: a recorded video ID, or an upload that never reported back."""
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT ci.* FROM content_items ci JOIN runs r ON r.id = ci.run_id "
+                "WHERE r.dry_run = 0 AND (ci.folder_path = ? OR ci.fingerprint = ?) "
+                "AND (ci.youtube_video_id IS NOT NULL OR ci.status IN ('uploading', 'uncertain')) "
+                "ORDER BY ci.created_at DESC, ci.rowid DESC LIMIT 1",
+                (folder, fingerprint),
             ).fetchone()
             return dict(row) if row else None
 

@@ -1,14 +1,87 @@
 from __future__ import annotations
 
-from datetime import datetime
+import json
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
 
 from .config import AppConfig
+from .discovery import discover
 from .llm import MetadataRequest, create_provider
 from .metadata import validate_metadata
-from .models import ContentFolder, UploadPlan
+from .models import ContentFolder, GeneratedMetadata, UploadPlan, ValidationIssue
 from .playlists import resolve_playlist
 from .scheduling import calculate_schedule
+from .state import StateStore, content_fingerprint
 from .validation import validate_folders
+from .youtube_client import UncertainUploadError, YouTubeClient
+
+DONE_STATUSES = {"completed", "skipped", "dry_run"}
+UNCERTAIN_STATUSES = {"uploading", "uncertain"}
+
+
+@dataclass
+class ItemOutcome:
+    folder: str
+    status: str  # completed, partial, failed, uncertain, skipped, blocked, nothing_to_do
+    video_id: str | None = None
+    message: str | None = None
+
+
+class RunInterrupted(Exception):
+    """Ctrl-C during a live run. Progress up to this point is persisted."""
+
+    def __init__(self, outcomes: list[ItemOutcome]):
+        super().__init__("Run interrupted")
+        self.outcomes = outcomes
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+def folder_fingerprint(folder: ContentFolder) -> str:
+    return content_fingerprint([*folder.mp4, *folder.txt, *folder.thumbnails, *folder.json])
+
+
+def split_valid(
+    folders: list[ContentFolder], config: AppConfig
+) -> tuple[list[ContentFolder], list[ValidationIssue]]:
+    """Return the folders without validation errors, and the errors of the rest."""
+    result = validate_folders(folders, config)
+    bad = {issue.folder for issue in result.issues if issue.level == "error"}
+    errors = [issue for issue in result.issues if issue.level == "error"]
+    return [folder for folder in folders if str(folder.folder) not in bad], errors
+
+
+def find_already_uploaded(
+    folders: list[ContentFolder], store: StateStore | None
+) -> tuple[dict[str, str], dict[str, dict]]:
+    """Fingerprint each folder and look up prior live uploads of the same folder or content.
+
+    Returns (fingerprints by folder, prior state item by folder)."""
+    fingerprints: dict[str, str] = {}
+    prior: dict[str, dict] = {}
+    for folder in folders:
+        key = str(folder.folder)
+        fingerprints[key] = folder_fingerprint(folder)
+        if store is not None:
+            existing = store.find_prior_upload(key, fingerprints[key])
+            if existing:
+                prior[key] = existing
+    return fingerprints, prior
+
+
+def describe_prior(existing: dict) -> str:
+    if existing.get("youtube_video_id"):
+        return (
+            f"already uploaded as video {existing['youtube_video_id']} "
+            f"(run {existing['run_id']}); use `retry` for unfinished stages"
+        )
+    return (
+        f"a previous upload in run {existing['run_id']} has unknown remote state; "
+        "check YouTube Studio, then use `retry --allow-uncertain-retry` if no video exists"
+    )
 
 
 def build_plans(
@@ -77,3 +150,325 @@ def build_plans(
             )
         )
     return plans
+
+
+def _upload_video_stage(
+    store: StateStore,
+    client: YouTubeClient,
+    run_id: str,
+    item_id: str,
+    folder: str,
+    mp4: Path,
+    metadata: GeneratedMetadata,
+    publish_at: str | None,
+) -> tuple[str | None, ItemOutcome | None]:
+    """Upload the video. Returns (video_id, None) on success or (None, outcome) on failure."""
+    store.update_item(item_id, "uploading")
+    store.add_event(run_id, item_id, "video_upload", "started")
+    try:
+        video_id = client.upload_video(
+            mp4,
+            metadata.title,
+            metadata.description,
+            metadata.tags,
+            metadata.language,
+            metadata.made_for_kids,
+            metadata.contains_synthetic_media,
+            publish_at,
+        )
+    except KeyboardInterrupt:
+        message = "Interrupted during video upload; the video may exist on YouTube"
+        store.update_item(
+            item_id,
+            "uncertain",
+            error_class="KeyboardInterrupt",
+            safe_error=message,
+            failed_at=_now(),
+        )
+        store.add_event(run_id, item_id, "video_upload", "uncertain", message)
+        raise
+    except UncertainUploadError as exc:
+        store.update_item(
+            item_id,
+            "uncertain",
+            error_class=type(exc).__name__,
+            safe_error=str(exc),
+            failed_at=_now(),
+        )
+        store.add_event(run_id, item_id, "video_upload", "uncertain", str(exc))
+        return None, ItemOutcome(folder, "uncertain", None, str(exc))
+    except Exception as exc:
+        store.update_item(
+            item_id, "failed", error_class=type(exc).__name__, safe_error=str(exc), failed_at=_now()
+        )
+        store.add_event(run_id, item_id, "video_upload", "failed", str(exc))
+        return None, ItemOutcome(folder, "failed", None, str(exc))
+    store.update_item(item_id, "uploaded", youtube_video_id=video_id)
+    store.add_event(run_id, item_id, "video_upload", "success")
+    return video_id, None
+
+
+def _finish_stages(
+    store: StateStore,
+    client: YouTubeClient,
+    run_id: str,
+    item_id: str,
+    folder: str,
+    video_id: str,
+    thumbnail: Path | None,
+    playlist_id: str | None,
+) -> ItemOutcome:
+    """Run the thumbnail and playlist stages independently. `thumbnail=None` or
+    `playlist_id=None` means that stage is already done or not required."""
+    errors: list[str] = []
+    thumbnail_failed = False
+    if thumbnail is not None:
+        try:
+            client.upload_thumbnail(video_id, thumbnail)
+        except Exception as exc:
+            thumbnail_failed = True
+            errors.append(f"thumbnail: {exc}")
+            store.update_item(
+                item_id,
+                "thumbnail_pending",
+                thumbnail_state="failed",
+                error_class=type(exc).__name__,
+                safe_error=str(exc),
+                failed_at=_now(),
+            )
+            store.add_event(run_id, item_id, "thumbnail", "failed", str(exc))
+        else:
+            store.update_item(item_id, "thumbnail_uploaded", thumbnail_state="uploaded")
+            store.add_event(run_id, item_id, "thumbnail", "success")
+
+    playlist_failed = False
+    if playlist_id:
+        try:
+            client.insert_playlist(video_id, playlist_id)
+        except Exception as exc:
+            playlist_failed = True
+            errors.append(f"playlist: {exc}")
+            store.update_item(
+                item_id,
+                "thumbnail_pending" if thumbnail_failed else "playlist_pending",
+                playlist_state="failed",
+                error_class=type(exc).__name__,
+                safe_error=str(exc),
+                failed_at=_now(),
+            )
+            store.add_event(run_id, item_id, "playlist", "failed", str(exc))
+        else:
+            store.update_item(
+                item_id,
+                "thumbnail_pending" if thumbnail_failed else "playlist_inserted",
+                playlist_state="inserted",
+            )
+            store.add_event(run_id, item_id, "playlist", "success")
+
+    if thumbnail_failed or playlist_failed:
+        return ItemOutcome(folder, "partial", video_id, "; ".join(errors))
+    store.update_item(item_id, "completed")
+    return ItemOutcome(folder, "completed", video_id)
+
+
+def execute_uploads(
+    folders: list[ContentFolder],
+    plans: list[UploadPlan],
+    fingerprints: dict[str, str],
+    store: StateStore,
+    client: YouTubeClient,
+    run_id: str,
+) -> list[ItemOutcome]:
+    """Live upload of already-validated, already-deduplicated plans."""
+    outcomes: list[ItemOutcome] = []
+    try:
+        for folder, plan in zip(folders, plans, strict=True):
+            key = str(folder.folder)
+            # Re-check right before uploading, in case another run recorded it meanwhile.
+            existing = store.find_prior_upload(key, fingerprints[key])
+            if existing:
+                item_id = store.create_item(
+                    run_id,
+                    key,
+                    fingerprints[key],
+                    plan.category,
+                    plan.playlist_id,
+                    plan.metadata.model_dump(),
+                    None,
+                    "skipped",
+                )
+                store.add_event(
+                    run_id, item_id, "duplicate_check", "skipped", describe_prior(existing)
+                )
+                outcomes.append(
+                    ItemOutcome(
+                        key, "skipped", existing.get("youtube_video_id"), describe_prior(existing)
+                    )
+                )
+                continue
+
+            publish_at = plan.publish_at.isoformat() if plan.publish_at else None
+            item_id = store.create_item(
+                run_id,
+                key,
+                fingerprints[key],
+                plan.category,
+                plan.playlist_id,
+                plan.metadata.model_dump(),
+                publish_at,
+                "validated",
+            )
+            store.update_item(
+                item_id,
+                "validated",
+                playlist_state="pending" if plan.playlist_id else "not_required",
+            )
+            video_id, failure = _upload_video_stage(
+                store, client, run_id, item_id, key, Path(plan.mp4), plan.metadata, publish_at
+            )
+            if failure is not None:
+                outcomes.append(failure)
+                continue
+            assert video_id is not None
+            outcomes.append(
+                _finish_stages(
+                    store,
+                    client,
+                    run_id,
+                    item_id,
+                    key,
+                    video_id,
+                    Path(plan.thumbnail),
+                    plan.playlist_id,
+                )
+            )
+    except KeyboardInterrupt as exc:
+        store.update_run_status(run_id, "interrupted")
+        raise RunInterrupted(outcomes) from exc
+    store.update_run_status(run_id, run_status(outcomes))
+    return outcomes
+
+
+def run_status(outcomes: list[ItemOutcome]) -> str:
+    statuses = {outcome.status for outcome in outcomes}
+    if "uncertain" in statuses or "blocked" in statuses:
+        return "needs_attention"
+    if statuses & {"failed", "partial"}:
+        return "partial_failure"
+    return "completed"
+
+
+def execute_retry(
+    items: list[dict],
+    store: StateStore,
+    client: YouTubeClient,
+    config: AppConfig,
+    allow_uncertain: bool = False,
+    allow_changed_content: bool = False,
+    now: datetime | None = None,
+) -> list[ItemOutcome]:
+    """Retry only the unfinished stages of recorded items, reusing the stored metadata and
+    schedule. Never re-uploads an item with a recorded video ID."""
+    outcomes: list[ItemOutcome] = []
+    try:
+        for item in items:
+            outcomes.append(
+                _retry_item(
+                    item, store, client, config, allow_uncertain, allow_changed_content, now
+                )
+            )
+    except KeyboardInterrupt as exc:
+        raise RunInterrupted(outcomes) from exc
+    return outcomes
+
+
+def retry_blocker(item: dict, allow_uncertain: bool, now: datetime | None = None) -> str | None:
+    """Why this item cannot be retried without operator action (local checks only)."""
+    if item["youtube_video_id"]:
+        return None
+    if item["status"] in UNCERTAIN_STATUSES and not allow_uncertain:
+        return (
+            "Remote state is uncertain: the upload was interrupted or did not confirm, so the "
+            "video may already exist. Check YouTube Studio; if it is not there, rerun with "
+            "--allow-uncertain-retry (otherwise you will get a duplicate)."
+        )
+    if item["publish_at"]:
+        scheduled = datetime.fromisoformat(item["publish_at"])
+        if scheduled <= (now or datetime.now(UTC)):
+            return (
+                f"The stored publish time {item['publish_at']} has passed; YouTube would reject "
+                "it. Run `upload` again with a new --publish-at."
+            )
+    return None
+
+
+def _retry_item(
+    item: dict,
+    store: StateStore,
+    client: YouTubeClient,
+    config: AppConfig,
+    allow_uncertain: bool,
+    allow_changed_content: bool,
+    now: datetime | None,
+) -> ItemOutcome:
+    folder_path = item["folder_path"]
+    item_id = item["id"]
+    run_id = item["run_id"]
+    video_id = item["youtube_video_id"]
+    if item["status"] in DONE_STATUSES:
+        return ItemOutcome(folder_path, "nothing_to_do", video_id, item["status"])
+
+    blocker = retry_blocker(item, allow_uncertain, now)
+    if blocker:
+        return ItemOutcome(folder_path, "blocked", video_id, blocker)
+
+    needs_thumbnail = item["thumbnail_state"] != "uploaded"
+    content: ContentFolder | None = None
+    if not video_id or needs_thumbnail:
+        try:
+            found = discover(folder_path, item["category"])
+        except ValueError as exc:
+            return ItemOutcome(folder_path, "blocked", video_id, f"Folder unavailable: {exc}")
+        valid, errors = split_valid(found, config)
+        if len(found) != 1 or not valid:
+            detail = "; ".join(issue.message for issue in errors) or "not a single content folder"
+            return ItemOutcome(folder_path, "blocked", video_id, f"Folder is not valid: {detail}")
+        content = valid[0]
+        if folder_fingerprint(content) != item["fingerprint"] and not allow_changed_content:
+            return ItemOutcome(
+                folder_path,
+                "blocked",
+                video_id,
+                "Content files changed since the original run; rerun with "
+                "--allow-changed-content to retry with the current files.",
+            )
+
+    if not video_id:
+        assert content is not None
+        metadata = GeneratedMetadata.model_validate(json.loads(item["metadata_json"]))
+        video_id, failure = _upload_video_stage(
+            store,
+            client,
+            run_id,
+            item_id,
+            folder_path,
+            content.mp4[0],
+            metadata,
+            item["publish_at"],
+        )
+        if failure is not None:
+            return failure
+        assert video_id is not None
+        needs_thumbnail = True
+
+    playlist_needed = bool(item["playlist_id"]) and item["playlist_state"] != "inserted"
+    return _finish_stages(
+        store,
+        client,
+        run_id,
+        item_id,
+        folder_path,
+        video_id,
+        content.thumbnails[0] if (needs_thumbnail and content) else None,
+        item["playlist_id"] if playlist_needed else None,
+    )

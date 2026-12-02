@@ -10,6 +10,10 @@ This is a local operator tool. It discovers content, validates it, plans metadat
 - Discovery is recursive from a root and does not use filename matching.
 - Category resolution uses the first component below a discovery root, the basename of a selected category directory, or a valid explicitly supplied category.
 - Ambiguous category context must not be guessed.
+- Hidden files and directories (dotfiles, including macOS `._*` AppleDouble files) are ignored.
+- A folder containing an MP4 is always a candidate. A folder with only TXT/JSON/image files is a
+  candidate only if it has no subfolders, so stray files in root or category folders do not hide
+  the content beneath them.
 
 ## Safety
 
@@ -22,9 +26,17 @@ This is a local operator tool. It discovers content, validates it, plans metadat
 ## State
 
 - SQLite is authoritative for upload and recovery state.
-- A known YouTube video ID prevents duplicate upload.
-- Video, thumbnail, and playlist stages have independent retry behavior.
-- Fingerprints detect content mutations before retry.
+- `upload` skips any folder whose path or content fingerprint matches a prior live item that has a
+  video ID or is `uploading`/`uncertain`. Skipped folders do not consume schedule slots.
+- Video upload outcomes: success (ID stored), `failed` (YouTube 4xx rejection, safe to retry), or
+  `uncertain` (network error, 5xx, missing ID, Ctrl-C: the video may exist). Uncertain items need
+  `retry --allow-uncertain-retry` after the operator checks YouTube Studio.
+- Thumbnail and playlist stages run independently after upload; a thumbnail failure does not skip
+  the playlist. `retry` runs only stages not recorded as done.
+- `retry` re-uploads with the metadata and `publish_at` stored at the original run, and refuses
+  when the stored schedule has passed or the fingerprint changed (`--allow-changed-content`).
+- Live runs and the adapter are in `workflow.execute_uploads` / `execute_retry`; the CLI injects
+  the client via `cli._make_client`, which tests replace with a fake.
 
 ## Configuration
 
@@ -36,3 +48,10 @@ This is a local operator tool. It discovers content, validates it, plans metadat
 
 - YouTube publication requires a sufficiently future timestamp and account-specific eligibility.
 - Offline metadata is deterministic; provider metadata is optional.
+- Videos uploaded through an unaudited Google API project stay private regardless of `publishAt`.
+- Transport errors (connection drops) are not retried inside the adapter; they mark the item
+  `uncertain`.
+- An `uncertain` item whose stored schedule has passed cannot be retried or re-uploaded without
+  manual database intervention.
+- Not yet addressed: LLM output parsing (code-fenced JSON, Anthropic retries, length overflow
+  aborting the plan), configurable YouTube category ID, angle-bracket validation.
