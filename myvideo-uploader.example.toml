@@ -1,9 +1,9 @@
 [state]
-database_path = ".youtube-uploader/state.sqlite3"
+database_path = ".myvideo-uploader/state.sqlite3"
 
 [youtube]
 client_secrets_file = "client_secret.json"
-token_file = ".youtube-uploader/token.json"
+token_file = ".myvideo-uploader/token.json"
 privacy_status = "private"
 default_language = "en"
 default_made_for_kids = false
@@ -40,7 +40,7 @@ description_max_length = 5000
 max_tags = 30  # YouTube has no tag-count limit, only 500 characters in total
 
 # Several channels under one Google account: one section each, then pass --channel NAME.
-# Each channel logs in once (token in .youtube-uploader/tokens/NAME.json) and uses only its own
+# Each channel logs in once (token in .myvideo-uploader/tokens/NAME.json) and uses only its own
 # playlists. With any [channels] section present, --channel is required.
 # [channels.main]
 # handle = "@YourChannel"

@@ -1,8 +1,8 @@
 from pathlib import Path
 
-from youtube_uploader.config import AppConfig
-from youtube_uploader.discovery import discover
-from youtube_uploader.playlists import resolve_playlist
+from myvideo_uploader.config import AppConfig
+from myvideo_uploader.discovery import discover
+from myvideo_uploader.playlists import resolve_playlist
 
 
 def test_playlist_mapping(content_folder: Path) -> None:

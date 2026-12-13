@@ -3,9 +3,9 @@ requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "youtube-uploader"
+name = "myvideo-uploader"
 version = "0.1.0"
-description = "Local, manual YouTube uploader"
+description = "Local, manual uploader for YouTube"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
@@ -29,7 +29,7 @@ dev = [
 ]
 
 [project.scripts]
-youtube-uploader = "youtube_uploader.cli:main"
+myvideo-uploader = "myvideo_uploader.cli:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}

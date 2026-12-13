@@ -1,8 +1,8 @@
 from pathlib import Path
 
-from youtube_uploader.config import AppConfig
-from youtube_uploader.discovery import discover
-from youtube_uploader.workflow import build_plans
+from myvideo_uploader.config import AppConfig
+from myvideo_uploader.discovery import discover
+from myvideo_uploader.workflow import build_plans
 
 
 def test_dry_run_plan_never_requires_network(content_folder: Path) -> None:

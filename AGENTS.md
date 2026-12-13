@@ -1,6 +1,6 @@
 Save this as `AGENTS.md` in the project root.
 
-# YouTube Uploader — Project Instructions
+# MyVideo Uploader — Project Instructions
 
 ## Mission
 
@@ -15,7 +15,7 @@ Do not modify any user video-generation source content. The tool may read conten
 Use a clean Python package layout:
 
 ```text
-youtube-uploader/
+myvideo-uploader/
 ├── AGENTS.md
 ├── README.md
 ├── pyproject.toml
@@ -26,7 +26,7 @@ youtube-uploader/
 │   ├── architecture.md
 │   └── configuration.md
 ├── src/
-│   └── youtube_uploader/
+│   └── myvideo_uploader/
 │       ├── __init__.py
 │       ├── cli.py
 │       ├── config.py
@@ -195,7 +195,7 @@ Rules:
 
 ## Configuration
 
-Use one documented configuration file, preferably `youtube-uploader.toml`, with an optional explicit `--config PATH` override.
+Use one documented configuration file, preferably `myvideo-uploader.toml`, with an optional explicit `--config PATH` override.
 
 Support environment variables for secrets and provider keys. Never require secrets to be stored in the project repository.
 
@@ -203,11 +203,11 @@ Example configuration shape:
 
 ```toml
 [state]
-database_path = ".youtube-uploader/state.sqlite3"
+database_path = ".myvideo-uploader/state.sqlite3"
 
 [youtube]
 client_secrets_file = "client_secret.json"
-token_file = ".youtube-uploader/token.json"
+token_file = ".myvideo-uploader/token.json"
 privacy_status = "private"
 default_language = "en"
 default_made_for_kids = false
@@ -249,18 +249,18 @@ Configuration requirements:
 Expose a manual CLI entry point such as:
 
 ```bash
-youtube-uploader --help
+myvideo-uploader --help
 ```
 
 Implement these commands:
 
 ```bash
-youtube-uploader validate PATH [--config PATH] [--category NAME] [--json]
-youtube-uploader discover PATH [--config PATH] [--json]
-youtube-uploader plan PATH [--config PATH] [--category NAME] [--publish-at DATETIME] [--interval-hours HOURS] [--dry-run] [--json]
-youtube-uploader upload PATH [--config PATH] [--category NAME] [--publish-at DATETIME] [--interval-hours HOURS] [--dry-run] [--yes]
-youtube-uploader status [--config PATH] [--run-id ID] [--json]
-youtube-uploader retry [--config PATH] (--run-id ID | --folder PATH) [--dry-run] [--yes]
+myvideo-uploader validate PATH [--config PATH] [--category NAME] [--json]
+myvideo-uploader discover PATH [--config PATH] [--json]
+myvideo-uploader plan PATH [--config PATH] [--category NAME] [--publish-at DATETIME] [--interval-hours HOURS] [--dry-run] [--json]
+myvideo-uploader upload PATH [--config PATH] [--category NAME] [--publish-at DATETIME] [--interval-hours HOURS] [--dry-run] [--yes]
+myvideo-uploader status [--config PATH] [--run-id ID] [--json]
+myvideo-uploader retry [--config PATH] (--run-id ID | --folder PATH) [--dry-run] [--yes]
 ```
 
 Command behavior:
@@ -432,7 +432,7 @@ Use SQLite as the authoritative local state store.
 Default database path:
 
 ```text
-.youtube-uploader/state.sqlite3
+.myvideo-uploader/state.sqlite3
 ```
 
 Model state around immutable content fingerprints, not mutable filenames alone.

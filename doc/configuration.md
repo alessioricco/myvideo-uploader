@@ -1,6 +1,6 @@
 # Configuration
 
-Copy `youtube-uploader.example.toml` to `youtube-uploader.toml`. Relative paths resolve from the configuration file.
+Copy `myvideo-uploader.example.toml` to `myvideo-uploader.toml`. Relative paths resolve from the configuration file.
 
 ## YouTube category
 

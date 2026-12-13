@@ -16,11 +16,11 @@ on YouTube, and never modifies your source files.
 Python 3.11 or newer is required.
 
 ```bash
-cd youtube-uploader
+cd myvideo-uploader
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -e ".[youtube,llm,dev]"
-youtube-uploader --help
+myvideo-uploader --help
 ```
 
 Run `source .venv/bin/activate` in every new terminal before using the tool.
@@ -30,7 +30,7 @@ Run `source .venv/bin/activate` in every new terminal before using the tool.
 You need a Google Cloud project with the YouTube Data API enabled and an OAuth client for a desktop
 app. The Google Cloud Console layout changes from time to time, but the steps are:
 
-1. Go to <https://console.cloud.google.com/> and create a project (for example "youtube-uploader").
+1. Go to <https://console.cloud.google.com/> and create a project (for example "myvideo-uploader").
 2. **APIs & Services → Library**: search for **YouTube Data API v3** and click **Enable**.
 3. **OAuth consent screen** (also shown as "Google Auth Platform"):
    - User type: **External**.
@@ -43,7 +43,7 @@ app. The Google Cloud Console layout changes from time to time, but the steps ar
 Things to know about this setup:
 
 - **Login expires after 7 days while the consent screen is in "Testing".** When that happens, the
-  next live command fails with exit code 3. Delete `.youtube-uploader/token.json` and run the
+  next live command fails with exit code 3. Delete `.myvideo-uploader/token.json` and run the
   command again to log in. Switching the consent screen to "In production" avoids this. For
   personal use Google may show an "unverified app" warning that you can click through.
 - **Videos from an unaudited API project stay private.** Google locks videos uploaded through
@@ -58,10 +58,10 @@ Things to know about this setup:
 ### 1.3 Configure
 
 ```bash
-cp youtube-uploader.example.toml youtube-uploader.toml   # skip if it already exists
+cp myvideo-uploader.example.toml myvideo-uploader.toml   # skip if it already exists
 ```
 
-Edit `youtube-uploader.toml`:
+Edit `myvideo-uploader.toml`:
 
 - **`[playlists]`**: map each category folder name to a real playlist ID. The ID is the `list=`
   part of the playlist URL, e.g. `https://www.youtube.com/playlist?list=PLabc123...` → `PLabc123...`.
@@ -69,7 +69,7 @@ Edit `youtube-uploader.toml`:
   mapping still uploads; it just isn't added to a playlist.
 - **`[youtube]`**: set `expected_channel = "@YourHandle"` (or the `UC...` channel ID). Every live
   run prints the channel it is logged into and refuses to upload anywhere else. To switch
-  account or channel, delete `.youtube-uploader/token.json`; at the next login pick the Google
+  account or channel, delete `.myvideo-uploader/token.json`; at the next login pick the Google
   account, then the channel (brand account) on Google's "Choose an account" screens.
   Also: `default_language`, `default_made_for_kids`, `contains_synthetic_media`. Set
   `contains_synthetic_media = true` if your videos include realistic AI-generated content.
@@ -84,7 +84,7 @@ Edit `youtube-uploader.toml`:
   shortened at a word boundary, extra tags are dropped, and `<`/`>` are removed. Values in a
   folder's JSON file always win and are never altered: if they break a rule, validation fails.
 
-The tool reads `youtube-uploader.toml` from the current directory. To use another file, pass
+The tool reads `myvideo-uploader.toml` from the current directory. To use another file, pass
 `--config PATH` to any command.
 
 ### 1.4 Several channels
@@ -106,12 +106,12 @@ category_id = "10"           # optional, overrides [youtube] category_id
 Then pass `--channel NAME` to `plan` and `upload`:
 
 ```bash
-youtube-uploader upload content/alien --channel serendipity --yes
+myvideo-uploader upload content/alien --channel serendipity --yes
 ```
 
 - The first live run for a channel opens the Google login. Pick your Google account, then **that
   channel** on the "Choose an account or brand account" screen. The login is saved in
-  `.youtube-uploader/tokens/NAME.json`, so each channel logs in once.
+  `.myvideo-uploader/tokens/NAME.json`, so each channel logs in once.
 - Every live run prints the channel it is logged into and stops (exit 3) if it is not the
   channel's `handle`. To fix a wrong pick, delete that channel's token file and run again.
 - Once `[channels]` exists, `plan` and `upload` require `--channel`, so a run never guesses.
@@ -202,20 +202,20 @@ Do this once with a single folder before uploading a batch.
 
 ```bash
 # 1. Check the folder structure (no network)
-youtube-uploader validate content/
+myvideo-uploader validate content/
 
 # 2. See exactly what would be uploaded: titles, playlists, schedule (no network)
-youtube-uploader plan content/science/black-holes
+myvideo-uploader plan content/science/black-holes
 
 # 3. Dry run of the upload command (no network)
-youtube-uploader upload content/science/black-holes --dry-run
+myvideo-uploader upload content/science/black-holes --dry-run
 
 # 4. Real upload of ONE folder
-youtube-uploader upload content/science/black-holes --yes
+myvideo-uploader upload content/science/black-holes --yes
 ```
 
 On step 4 a browser window opens for Google login the first time. Pick the channel's account and
-allow access. The token is saved to `.youtube-uploader/token.json` so you aren't asked again.
+allow access. The token is saved to `.myvideo-uploader/token.json` so you aren't asked again.
 
 Then open **YouTube Studio → Content** and check the video: private, correct title, description,
 thumbnail and playlist.
@@ -225,17 +225,17 @@ thumbnail and playlist.
 ## 4. Everyday use
 
 ```bash
-youtube-uploader validate content/
-youtube-uploader plan content/
-youtube-uploader upload content/ --yes
-youtube-uploader status
+myvideo-uploader validate content/
+myvideo-uploader plan content/
+myvideo-uploader upload content/ --yes
+myvideo-uploader status
 ```
 
 - **Re-running is safe.** Folders that were already uploaded (same folder, or the same files copied
   to another folder) are skipped with `skipped (duplicate)`. Add new folders and run the same
   command again; only the new ones are uploaded.
 - **One invalid folder blocks the batch** by default. To upload the valid folders anyway:
-  `youtube-uploader upload content/ --yes --skip-invalid`. The invalid ones are listed, and the
+  `myvideo-uploader upload content/ --yes --skip-invalid`. The invalid ones are listed, and the
   command exits with code 2 so you notice.
 - You can point the tool at the whole content root, one category (`content/science`), or one video
   folder.
@@ -243,8 +243,8 @@ youtube-uploader status
 ### Scheduling
 
 ```bash
-youtube-uploader plan   content/science --publish-at 2026-12-20T17:00:00Z --interval-hours 24
-youtube-uploader upload content/science --publish-at 2026-12-20T17:00:00Z --interval-hours 24 --yes
+myvideo-uploader plan   content/science --publish-at 2026-12-20T17:00:00Z --interval-hours 24
+myvideo-uploader upload content/science --publish-at 2026-12-20T17:00:00Z --interval-hours 24 --yes
 ```
 
 - The first video is scheduled at `--publish-at`, each next one `--interval-hours` later, in the
@@ -279,8 +279,8 @@ or login problem · `4` interrupted or uncertain, needs your attention.
 Check what happened at any time (local only, never contacts YouTube):
 
 ```bash
-youtube-uploader status
-youtube-uploader status --run-id RUN_ID --json
+myvideo-uploader status
+myvideo-uploader status --run-id RUN_ID --json
 ```
 
 ---
@@ -290,8 +290,8 @@ youtube-uploader status --run-id RUN_ID --json
 Always preview a retry first. `--dry-run` shows what would be done for each item:
 
 ```bash
-youtube-uploader retry --run-id RUN_ID --dry-run
-youtube-uploader retry --folder content/science/black-holes --dry-run
+myvideo-uploader retry --run-id RUN_ID --dry-run
+myvideo-uploader retry --folder content/science/black-holes --dry-run
 ```
 
 ### Thumbnail or playlist failed (`partial`)
@@ -300,7 +300,7 @@ The video is already on YouTube, and `retry` never uploads it again. It only red
 step:
 
 ```bash
-youtube-uploader retry --folder content/science/black-holes --yes
+myvideo-uploader retry --folder content/science/black-holes --yes
 ```
 
 Common causes: unverified channel (thumbnail), wrong playlist ID or a playlist owned by another
@@ -312,7 +312,7 @@ YouTube refused the request, so no video exists. Read the error in the output or
 (for example a title that is too long or a bad tag), then:
 
 ```bash
-youtube-uploader retry --folder content/science/black-holes --yes
+myvideo-uploader retry --folder content/science/black-holes --yes
 ```
 
 `retry` uses the title, tags and publish time saved at the original run. If you changed the files
@@ -332,7 +332,7 @@ The tool won't guess, because guessing wrong creates a duplicate.
 3. **If the video is not there**, retry with the override:
 
    ```bash
-   youtube-uploader retry --folder content/science/black-holes --yes --allow-uncertain-retry
+   myvideo-uploader retry --folder content/science/black-holes --yes --allow-uncertain-retry
    ```
 
 ### Scheduled time has passed
@@ -346,7 +346,7 @@ it manually in YouTube Studio after checking it doesn't already exist.
 
 - `client secrets file not found`: check `client_secrets_file` in the config. It is resolved
   relative to the config file.
-- Token expired or revoked: delete `.youtube-uploader/token.json` and run the command again.
+- Token expired or revoked: delete `.myvideo-uploader/token.json` and run the command again.
 
 ---
 
@@ -354,11 +354,11 @@ it manually in YouTube Studio after checking it doesn't already exist.
 
 | Path | Contents | Back it up? |
 |---|---|---|
-| `youtube-uploader.toml` | Your configuration | Yes |
+| `myvideo-uploader.toml` | Your configuration | Yes |
 | `client_secret.json` | OAuth client, secret | Keep private |
-| `.youtube-uploader/token.json` | Login token, secret | No, it can be recreated |
-| `.youtube-uploader/tokens/NAME.json` | Login token per channel, secret | No, it can be recreated |
-| `.youtube-uploader/state.sqlite3` | Upload history, video IDs, retry state | **Yes** |
+| `.myvideo-uploader/token.json` | Login token, secret | No, it can be recreated |
+| `.myvideo-uploader/tokens/NAME.json` | Login token per channel, secret | No, it can be recreated |
+| `.myvideo-uploader/state.sqlite3` | Upload history, video IDs, retry state | **Yes** |
 
 The state database is what prevents duplicate uploads. If you delete it, the tool no longer knows
 which folders were already uploaded, and running `upload` again will upload them again.

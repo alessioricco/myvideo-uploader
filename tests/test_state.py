@@ -1,10 +1,10 @@
 from pathlib import Path
 
-from youtube_uploader.state import SCHEMA_VERSION, StateStore
+from myvideo_uploader.state import SCHEMA_VERSION, StateStore
 
 
 def test_state_run_and_retry_transitions(tmp_path: Path) -> None:
-    store = StateStore(tmp_path / ".youtube-uploader" / "state.sqlite3")
+    store = StateStore(tmp_path / ".myvideo-uploader" / "state.sqlite3")
     run_id = store.create_run("upload", dry_run=False)
     item_id = store.create_item(
         run_id,

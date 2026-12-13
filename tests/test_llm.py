@@ -7,10 +7,10 @@ from pathlib import Path
 
 import pytest
 
-from youtube_uploader import workflow
-from youtube_uploader.config import AppConfig
-from youtube_uploader.discovery import discover
-from youtube_uploader.llm import (
+from myvideo_uploader import workflow
+from myvideo_uploader.config import AppConfig
+from myvideo_uploader.discovery import discover
+from myvideo_uploader.llm import (
     MAX_ATTEMPTS,
     PROMPT_VERSION,
     AnthropicProvider,
@@ -20,7 +20,7 @@ from youtube_uploader.llm import (
     build_prompt,
     parse_generated,
 )
-from youtube_uploader.workflow import build_plans
+from myvideo_uploader.workflow import build_plans
 
 GOOD = {
     "title": "Black Holes Explained",
