@@ -1,9 +1,14 @@
 from __future__ import annotations
 
 import re
+from datetime import UTC, datetime
+
+import serendipity_format as sf
 
 from .config import AppConfig
-from .models import ContentFolder, GeneratedMetadata, OverrideMetadata
+from .models import ContentFolder, GeneratedMetadata, MetadataProvenance, OverrideMetadata
+
+V1_PROVIDER = "serendipity-format"
 
 TAG_MAX_LENGTH = 500
 TAGS_TOTAL_MAX = 500
@@ -72,6 +77,35 @@ def deterministic_metadata(
     if apply_overrides:
         metadata = apply_override(metadata, folder.override)
     return validate_metadata(metadata, config)
+
+
+def v1_metadata(folder: ContentFolder, config: AppConfig) -> GeneratedMetadata:
+    """Metadata of a v1 folder, taken from metadata.json only and never rewritten.
+
+    The description is the format's final description (description plus chapter lines).
+    made_for_kids and contains_synthetic_media are the producer's settings: configuration
+    defaults never replace them. Raises ValueError if the uploader's own limits reject it."""
+    meta = folder.v1_metadata
+    if meta is None:
+        raise ValueError(f"{folder.folder}: metadata.json is missing or invalid")
+    metadata = GeneratedMetadata(
+        title=meta.title,
+        description=sf.final_description(meta),
+        tags=list(meta.tags),
+        language=meta.language,
+        made_for_kids=meta.made_for_kids,
+        contains_synthetic_media=meta.contains_synthetic_media,
+    )
+    return validate_metadata(metadata, config)
+
+
+def v1_provenance(folder: ContentFolder) -> MetadataProvenance:
+    producer = folder.v1_metadata.producer
+    return MetadataProvenance(
+        provider=V1_PROVIDER,
+        producer=f"{producer.name} {producer.version}" if producer.version else producer.name,
+        generated_at=datetime.now(UTC).isoformat(),
+    )
 
 
 def apply_override(

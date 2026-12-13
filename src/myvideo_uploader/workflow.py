@@ -3,12 +3,15 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from hashlib import sha256
 from pathlib import Path
+
+import serendipity_format as sf
 
 from .config import AppConfig
 from .discovery import discover
 from .llm import MetadataRequest, create_provider, provenance_for
-from .metadata import apply_override, validate_metadata
+from .metadata import apply_override, v1_metadata, v1_provenance, validate_metadata
 from .models import ContentFolder, GeneratedMetadata, UploadPlan, ValidationIssue
 from .playlists import resolve_playlist
 from .scheduling import calculate_schedule
@@ -18,6 +21,8 @@ from .youtube_client import UncertainUploadError, YouTubeClient
 
 DONE_STATUSES = {"completed", "skipped", "dry_run"}
 UNCERTAIN_STATUSES = {"uploading", "uncertain"}
+# "skipped": YouTube refused an optional (Short) thumbnail; "not_required": there is none.
+THUMBNAIL_DONE = {"uploaded", "skipped", "not_required"}
 
 
 @dataclass
@@ -41,17 +46,35 @@ def _now() -> str:
 
 
 def folder_fingerprint(folder: ContentFolder) -> str:
+    """v1: the SHA-256 of ready.json, which lists the size and SHA-256 of every file, so it
+    changes exactly when the content does. Legacy: a hash of the content files."""
+    if folder.layout == "v1":
+        return sha256((folder.folder / "ready.json").read_bytes()).hexdigest()
     return content_fingerprint([*folder.mp4, *folder.txt, *folder.thumbnails, *folder.json])
 
 
 def split_valid(
     folders: list[ContentFolder], config: AppConfig
 ) -> tuple[list[ContentFolder], list[ValidationIssue]]:
-    """Return the folders without validation errors, and the errors of the rest."""
+    """Return the folders that may be processed, and the issues that keep the rest out:
+    errors, and "skipped" issues for v1 folders that are not sealed yet."""
     result = validate_folders(folders, config)
-    bad = {issue.folder for issue in result.issues if issue.level == "error"}
-    errors = [issue for issue in result.issues if issue.level == "error"]
-    return [folder for folder in folders if str(folder.folder) not in bad], errors
+    blocking = [issue for issue in result.issues if issue.level in {"error", "skipped"}]
+    bad = {issue.folder for issue in blocking}
+    return [folder for folder in folders if str(folder.folder) not in bad], blocking
+
+
+def only_errors(issues: list[ValidationIssue]) -> list[ValidationIssue]:
+    return [issue for issue in issues if issue.level == "error"]
+
+
+def changed_since_planning(folder: str | Path) -> str | None:
+    """For a v1 folder, check the seal again right before uploading: a folder changed after
+    planning must not be uploaded. Returns why it cannot be uploaded, or None."""
+    problems = sf.errors(sf.verify(folder, checksums=True))
+    if not problems:
+        return None
+    return "folder changed after planning; not uploaded: " + "; ".join(map(str, problems))
 
 
 def find_already_uploaded(
@@ -93,14 +116,9 @@ def build_plans(
     now: datetime | None = None,
 ) -> list[UploadPlan]:
     validation = validate_folders(folders, config, now)
-    if not validation.valid:
-        raise ValueError(
-            "; ".join(
-                f"{issue.folder}: {issue.message}"
-                for issue in validation.issues
-                if issue.level == "error"
-            )
-        )
+    blocking = [issue for issue in validation.issues if issue.level in {"error", "skipped"}]
+    if blocking:
+        raise ValueError("; ".join(f"{issue.folder}: {issue.message}" for issue in blocking))
 
     timestamps = calculate_schedule(publish_at, interval_hours, len(folders), now=now)
     current = now or datetime.now(UTC)
@@ -112,7 +130,8 @@ def build_plans(
     ]
     if stale:
         raise ValueError("; ".join(stale))
-    provider = create_provider(config) if generate_llm and config.llm.enabled else None
+    legacy = [folder for folder in folders if folder.layout != "v1"]
+    provider = create_provider(config) if legacy and generate_llm and config.llm.enabled else None
     if provider is None:
         from .llm import OfflineProvider
 
@@ -120,6 +139,9 @@ def build_plans(
 
     plans: list[UploadPlan] = []
     for index, folder in enumerate(folders):
+        if folder.layout == "v1":
+            plans.append(_v1_plan(folder, config, timestamps[index]))
+            continue
         description = folder.txt[0].read_text(encoding="utf-8") if folder.txt else ""
         request = MetadataRequest(folder, description, folder.category, config)
         metadata = provider.generate(request)
@@ -146,6 +168,25 @@ def build_plans(
             )
         )
     return plans
+
+
+def _v1_plan(folder: ContentFolder, config: AppConfig, publish_at: datetime | None) -> UploadPlan:
+    """A v1 folder's plan: metadata.json is final, so no LLM call and no rewriting."""
+    metadata = v1_metadata(folder, config)
+    metadata.youtube_category_id = config.youtube.category_for(folder.category)
+    return UploadPlan(
+        folder=str(folder.folder),
+        category=folder.category,
+        playlist_id=resolve_playlist(folder, config),
+        layout="v1",
+        kind=folder.v1_metadata.kind,
+        mp4=str(folder.mp4[0]),
+        thumbnail=str(folder.thumbnails[0]) if folder.thumbnails else None,
+        metadata=metadata,
+        publish_at=publish_at,
+        privacy_status="private",
+        provenance=v1_provenance(folder),
+    )
 
 
 def _upload_video_stage(
@@ -214,26 +255,33 @@ def _finish_stages(
     video_id: str,
     thumbnail: Path | None,
     playlist_id: str | None,
+    thumbnail_optional: bool = False,
 ) -> ItemOutcome:
     """Run the thumbnail and playlist stages independently. `thumbnail=None` or
-    `playlist_id=None` means that stage is already done or not required."""
+    `playlist_id=None` means that stage is already done or not required.
+
+    With `thumbnail_optional` (a Short), a refused thumbnail is a warning, not a failure."""
     errors: list[str] = []
     thumbnail_failed = False
     if thumbnail is not None:
         try:
             client.upload_thumbnail(video_id, thumbnail)
         except Exception as exc:
-            thumbnail_failed = True
-            errors.append(f"thumbnail: {exc}")
-            store.update_item(
-                item_id,
-                "thumbnail_pending",
-                thumbnail_state="failed",
-                error_class=type(exc).__name__,
-                safe_error=str(exc),
-                failed_at=_now(),
-            )
-            store.add_event(run_id, item_id, "thumbnail", "failed", str(exc))
+            if thumbnail_optional:
+                store.update_item(item_id, "thumbnail_uploaded", thumbnail_state="skipped")
+                store.add_event(run_id, item_id, "thumbnail", "warning", str(exc))
+            else:
+                thumbnail_failed = True
+                errors.append(f"thumbnail: {exc}")
+                store.update_item(
+                    item_id,
+                    "thumbnail_pending",
+                    thumbnail_state="failed",
+                    error_class=type(exc).__name__,
+                    safe_error=str(exc),
+                    failed_at=_now(),
+                )
+                store.add_event(run_id, item_id, "thumbnail", "failed", str(exc))
         else:
             store.update_item(item_id, "thumbnail_uploaded", thumbnail_state="uploaded")
             store.add_event(run_id, item_id, "thumbnail", "success")
@@ -321,7 +369,20 @@ def execute_uploads(
                 item_id,
                 "validated",
                 playlist_state="pending" if plan.playlist_id else "not_required",
+                thumbnail_state="pending" if plan.thumbnail else "not_required",
             )
+            changed = changed_since_planning(key) if plan.layout == "v1" else None
+            if changed:
+                store.update_item(
+                    item_id,
+                    "failed",
+                    error_class="ContentChanged",
+                    safe_error=changed,
+                    failed_at=_now(),
+                )
+                store.add_event(run_id, item_id, "seal_check", "failed", changed)
+                outcomes.append(ItemOutcome(key, "failed", None, changed))
+                continue
             video_id, failure = _upload_video_stage(
                 store, client, run_id, item_id, key, Path(plan.mp4), plan.metadata, publish_at
             )
@@ -337,8 +398,9 @@ def execute_uploads(
                     item_id,
                     key,
                     video_id,
-                    Path(plan.thumbnail),
+                    Path(plan.thumbnail) if plan.thumbnail else None,
                     plan.playlist_id,
+                    thumbnail_optional=plan.kind == "short",
                 )
             )
     except KeyboardInterrupt as exc:
@@ -421,7 +483,7 @@ def _retry_item(
     if blocker:
         return ItemOutcome(folder_path, "blocked", video_id, blocker)
 
-    needs_thumbnail = item["thumbnail_state"] != "uploaded"
+    needs_thumbnail = item["thumbnail_state"] not in THUMBNAIL_DONE
     content: ContentFolder | None = None
     if not video_id or needs_thumbnail:
         try:
@@ -461,6 +523,7 @@ def _retry_item(
         needs_thumbnail = True
 
     playlist_needed = bool(item["playlist_id"]) and item["playlist_state"] != "inserted"
+    is_short = bool(content and content.v1_metadata and content.v1_metadata.kind == "short")
     return _finish_stages(
         store,
         client,
@@ -468,6 +531,7 @@ def _retry_item(
         item_id,
         folder_path,
         video_id,
-        content.thumbnails[0] if (needs_thumbnail and content) else None,
+        content.thumbnails[0] if (needs_thumbnail and content and content.thumbnails) else None,
         item["playlist_id"] if playlist_needed else None,
+        thumbnail_optional=is_short,
     )

@@ -125,6 +125,23 @@ myvideo-uploader upload content/alien --channel serendipity --yes
 
 ## 2. Organise your content
 
+### serendipity-format v1 folders (preferred)
+
+Apps that write the [serendipity-format](https://github.com/alessioricco/serendipity-format) v1
+layout need nothing else: one folder per video with `video.mp4`, `thumbnail.jpg|png`,
+`metadata.json`, `youtube.txt` and `ready.json`. Everything uploaded comes from
+`metadata.json`; `youtube.txt` and `source/` are never read. The app writes `ready.json` last:
+until then the folder shows as `skipped (not ready)` and nothing fails. If a file changes after
+`ready.json` was written, the folder is refused; ask the app to write it again.
+
+The playlist comes from `playlist_id` in `metadata.json`, else from its `category`, else from
+the folder path as below. Schedule with `--publish-at`. Check a folder by hand with
+`python -m serendipity_format validate FOLDER`.
+
+### Legacy folders (deprecated)
+
+Folders in the older layout below still work, with a `legacy_layout` warning.
+
 ```text
 content/
 ├── science/                 ← category (maps to a playlist)
@@ -268,6 +285,7 @@ During a live run each folder ends with one line, followed by a summary:
 |---|---|---|
 | `completed` | Video, thumbnail and playlist all done | Nothing |
 | `skipped` | Already uploaded earlier | Nothing |
+| `skipped (not ready)` | A v1 folder without `ready.json` yet | Wait for the app to finish |
 | `partial` | Video uploaded, but thumbnail or playlist failed | `retry` (see below) |
 | `failed` | YouTube rejected the upload; no video was created | Fix the cause, then `retry` |
 | `uncertain` | The upload didn't confirm; **the video may exist** | Check YouTube Studio first (see below) |

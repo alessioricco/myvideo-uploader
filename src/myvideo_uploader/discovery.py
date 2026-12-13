@@ -4,10 +4,17 @@ import json
 import os
 from pathlib import Path
 
+import serendipity_format as sf
+
 from .models import ContentFolder, OverrideMetadata
 
 SUPPORTED_THUMBNAILS = {".jpg", ".jpeg", ".png"}
 CONTENT_SUFFIXES = {".mp4", ".txt", ".json", *SUPPORTED_THUMBNAILS}
+
+V1_METADATA = "metadata.json"
+V1_READY = "ready.json"
+V1_VIDEO = "video.mp4"
+V1_THUMBNAILS = ("thumbnail.jpg", "thumbnail.jpeg", "thumbnail.png")
 
 
 def discover(path: str | Path, category: str | None = None) -> list[ContentFolder]:
@@ -26,6 +33,9 @@ def discover(path: str | Path, category: str | None = None) -> list[ContentFolde
 
     folders: list[ContentFolder] = []
     for folder in sorted(candidate_dirs):
+        if is_v1_folder(folder):
+            folders.append(_v1_folder(selected, folder, category))
+            continue
         files = _content_files(folder)
         mp4 = [item for item in files if item.suffix.lower() == ".mp4"]
         txt = [item for item in files if item.suffix.lower() == ".txt"]
@@ -53,12 +63,54 @@ def _is_hidden(path: Path) -> bool:
     return path.name.startswith(".")
 
 
+def is_v1_folder(directory: Path) -> bool:
+    """A serendipity-format v1 folder: it has a metadata.json that declares a format_version.
+
+    A metadata.json that is not a JSON object, or a folder with a ready.json, also counts:
+    a broken v1 folder must be reported as an invalid v1 folder, not read as a legacy one.
+    A legacy override file that happens to be called metadata.json has no format_version."""
+    metadata = directory / V1_METADATA
+    if not metadata.is_file():
+        return False
+    if (directory / V1_READY).is_file():
+        return True
+    try:
+        raw = json.loads(metadata.read_bytes())
+    except (ValueError, OSError):
+        return True
+    return not isinstance(raw, dict) or "format_version" in raw
+
+
+def _v1_folder(selected: Path, folder: Path, explicit_category: str | None) -> ContentFolder:
+    """A v1 folder. Only video.mp4, thumbnail.* and metadata.json are read here: never
+    youtube.txt or anything under source/ (consumers must not use them)."""
+    metadata = None
+    try:
+        metadata = sf.Metadata.from_json((folder / V1_METADATA).read_bytes())
+    except (sf.FormatError, OSError):
+        pass  # validation reports the problem
+    video = folder / V1_VIDEO
+    category = metadata.category if metadata and metadata.category else None
+    return ContentFolder(
+        folder=folder,
+        layout="v1",
+        mp4=[video] if video.is_file() else [],
+        thumbnails=[folder / name for name in V1_THUMBNAILS if (folder / name).is_file()],
+        json_files=[folder / V1_METADATA],
+        category=category or _resolve_category(selected, folder, explicit_category, None),
+        playlist_id=metadata.playlist_id if metadata else None,
+        v1_metadata=metadata,
+    )
+
+
 def _walk_dirs(root: Path) -> list[Path]:
-    """All non-hidden directories below root, without descending into hidden ones."""
+    """All non-hidden directories below root, without descending into hidden ones or into
+    v1 folders (their source/ and captions/ subfolders are never separate content)."""
     found: list[Path] = []
     for current, dirnames, _ in os.walk(root):
         dirnames[:] = sorted(name for name in dirnames if not name.startswith("."))
         found.extend(Path(current) / name for name in dirnames)
+        dirnames[:] = [name for name in dirnames if not is_v1_folder(Path(current) / name)]
     return found
 
 
@@ -80,6 +132,8 @@ def _looks_like_content_folder(directory: Path) -> bool:
     folder does not hide the content folders beneath it."""
     if not directory.is_dir():
         return False
+    if is_v1_folder(directory):
+        return True
     files = _content_files(directory)
     if any(item.suffix.lower() == ".mp4" for item in files):
         return True

@@ -14,6 +14,7 @@
 - [x] SQLite state and recovery.
 - [x] Test coverage for critical local and safety paths.
 - [x] README and configuration documentation.
+- [x] Read serendipity-format v1 folders (library pinned at v1.0.0); legacy layout deprecated.
 
 ## Decisions and risks
 
@@ -53,9 +54,12 @@ Not started; order is not a priority ranking.
 
 - [ ] Accept AIVideoStudio generator folders as they are (pick `video.mp4` / `youtube.*` among
   two MP4s, TXTs and JSONs; handle the missing thumbnail).
-- [ ] Turn generator-JSON chapters into description timestamps.
-- [ ] Upload subtitle files as YouTube captions.
-- [ ] Upload the vertical video as a Short.
+- [x] Turn generator-JSON chapters into description timestamps (v1 `chapters`, via
+  `final_description`).
+- [ ] Upload subtitle files as YouTube captions (v1 `captions/`; needs the `youtube.force-ssl`
+  scope, so after the API audit, behind a config flag).
+- [x] Upload the vertical video as a Short (v1 `kind: "short"`, thumbnail optional).
+- [ ] Remove the legacy folder layout once every producer writes serendipity-format v1.
 - [ ] Show upload progress for large files.
 - [ ] Quota-aware batches: estimate API units per run and stop before the daily quota.
 - [ ] Resolve `uncertain` uploads automatically by looking the video up on the channel.

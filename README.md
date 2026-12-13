@@ -44,6 +44,38 @@ OpenAI and Anthropic keys are read from environment variables configured under `
 
 ## Content folders
 
+### serendipity-format v1 (preferred)
+
+Folders written in the [serendipity-format](https://github.com/alessioricco/serendipity-format)
+v1 layout are validated with that library:
+
+```text
+content/
+  ambient/
+    rain-01/
+      video.mp4
+      thumbnail.jpg        (optional for a Short)
+      metadata.json        the only metadata source
+      youtube.txt          generated copy for people; never read
+      captions/            optional; not uploaded yet
+      source/              producer's own files; never read
+      ready.json           the seal, written last
+```
+
+- A folder without `ready.json` is not finished: it is listed as `skipped (not ready)` and the
+  run does not fail. A folder changed after it was sealed is rejected, and the seal is checked
+  again right before each upload.
+- Title, tags, language, `made_for_kids` and `contains_synthetic_media` come from
+  `metadata.json` exactly as written; the description is the format's final description
+  (description plus chapter lines). No LLM is called and nothing is shortened: if a value
+  breaks this tool's own limits (for example `[metadata] max_tags`), validation reports it.
+- The playlist is `playlist_id` from `metadata.json`, else the mapping of its `category`, else
+  the mapping of the folder's category from its path.
+- Scheduling comes only from `--publish-at`; privacy is always private.
+
+### Legacy layout (deprecated)
+
+Older folders keep working, with a `legacy_layout` warning, until every producer writes v1.
 Each leaf folder must contain exactly:
 
 - one `.mp4`

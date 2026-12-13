@@ -11,6 +11,7 @@ requires-python = ">=3.11"
 dependencies = [
   "typer>=0.12",
   "pydantic>=2.7",
+  "serendipity-format @ git+https://github.com/alessioricco/serendipity-format@v1.0.0#subdirectory=python",
 ]
 
 [project.optional-dependencies]
