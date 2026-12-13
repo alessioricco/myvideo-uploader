@@ -7,8 +7,8 @@ from pathlib import Path
 
 from .config import AppConfig
 from .discovery import discover
-from .llm import MetadataRequest, create_provider
-from .metadata import validate_metadata
+from .llm import MetadataRequest, create_provider, provenance_for
+from .metadata import apply_override, validate_metadata
 from .models import ContentFolder, GeneratedMetadata, UploadPlan, ValidationIssue
 from .playlists import resolve_playlist
 from .scheduling import calculate_schedule
@@ -92,7 +92,7 @@ def build_plans(
     generate_llm: bool = False,
     now: datetime | None = None,
 ) -> list[UploadPlan]:
-    validation = validate_folders(folders, config)
+    validation = validate_folders(folders, config, now)
     if not validation.valid:
         raise ValueError(
             "; ".join(
@@ -103,6 +103,15 @@ def build_plans(
         )
 
     timestamps = calculate_schedule(publish_at, interval_hours, len(folders), now=now)
+    current = now or datetime.now(UTC)
+    stale = [
+        f"{folder.folder}: JSON publish_at {folder.override.publish_at.isoformat()} "
+        "is not in the future"
+        for folder in folders
+        if folder.override and folder.override.publish_at and folder.override.publish_at <= current
+    ]
+    if stale:
+        raise ValueError("; ".join(stale))
     provider = create_provider(config) if generate_llm and config.llm.enabled else None
     if provider is None:
         from .llm import OfflineProvider
@@ -114,23 +123,8 @@ def build_plans(
         description = folder.txt[0].read_text(encoding="utf-8") if folder.txt else ""
         request = MetadataRequest(folder, description, folder.category, config)
         metadata = provider.generate(request)
-        metadata = validate_metadata(metadata, config)
-
-        if folder.override:
-            override = folder.override
-            if override.title is not None:
-                metadata.title = override.title
-            if override.description is not None:
-                metadata.description = override.description
-            if override.tags is not None:
-                metadata.tags = override.tags
-            if override.language is not None:
-                metadata.language = override.language
-            if override.made_for_kids is not None:
-                metadata.made_for_kids = override.made_for_kids
-            if override.contains_synthetic_media is not None:
-                metadata.contains_synthetic_media = override.contains_synthetic_media
-        metadata = validate_metadata(metadata, config)
+        provenance = provenance_for(provider)
+        metadata = validate_metadata(apply_override(metadata, folder.override), config)
 
         publish = timestamps[index]
         if folder.override and folder.override.publish_at:
@@ -147,6 +141,7 @@ def build_plans(
                 metadata=metadata,
                 publish_at=publish,
                 privacy_status="private",
+                provenance=provenance,
             )
         )
     return plans
@@ -317,6 +312,7 @@ def execute_uploads(
                 plan.metadata.model_dump(),
                 publish_at,
                 "validated",
+                provenance=plan.provenance.model_dump() if plan.provenance else None,
             )
             store.update_item(
                 item_id,

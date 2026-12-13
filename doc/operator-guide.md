@@ -69,8 +69,13 @@ Edit `youtube-uploader.toml`:
   mapping still uploads; it just isn't added to a playlist.
 - **`[youtube]`**: `default_language`, `default_made_for_kids`, `contains_synthetic_media`. Set
   `contains_synthetic_media = true` if your videos include realistic AI-generated content.
-- **`[llm]`**: keep `provider = "offline"` for now. Offline mode builds the title from the folder
-  name (`black-holes` → `Black Holes`) and uses the `.txt` file as the description.
+- **`[llm]`**: `provider = "offline"` (the default) builds the title from the folder name
+  (`black-holes` → `Black Holes`) and uses the `.txt` file as the description. To generate titles,
+  descriptions and tags with a model, set `provider = "openai"` or `"anthropic"`, `enabled = true`,
+  and export the API key named in `[llm.openai]`/`[llm.anthropic]`. This calls a paid API on
+  live `upload` only; `plan` and `--dry-run` stay offline. Generated text that is too long is
+  shortened at a word boundary, extra tags are dropped, and `<`/`>` are removed. Values in a
+  folder's JSON file always win and are never altered: if they break a rule, validation fails.
 
 The tool reads `youtube-uploader.toml` from the current directory. To use another file, pass
 `--config PATH` to any command.
@@ -186,7 +191,9 @@ youtube-uploader upload content/science --publish-at 2026-12-20T17:00:00Z --inte
   order shown by `plan`.
 - Timestamps must include a timezone: `Z` for UTC, or an offset like `+01:00`. They must be in the
   future.
-- A `publish_at` in a folder's `meta.json` overrides the calculated time for that folder.
+- A `publish_at` in a folder's `meta.json` overrides the calculated time for that folder. Once
+  that time has passed, `validate` shows a warning and `plan`/`upload` refuse the folder until
+  you change it (folders already uploaded are skipped as usual, so old dates do no harm there).
 - Without `--publish-at`, videos stay private until you publish them yourself.
 - Remember the audit restriction in section 1.2: without an audited API project, scheduled videos
   remain private.

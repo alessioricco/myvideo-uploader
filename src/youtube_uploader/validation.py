@@ -1,14 +1,16 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 
 from .config import AppConfig
+from .metadata import FORBIDDEN_CHARACTERS
 from .models import ContentFolder, ValidationIssue, ValidationResult
 from .scheduling import parse_iso_timestamp
 
 
 def validate_folder(
-    folder: ContentFolder, config: AppConfig | None = None
+    folder: ContentFolder, config: AppConfig | None = None, now: datetime | None = None
 ) -> list[ValidationIssue]:
     issues: list[ValidationIssue] = []
     location = str(folder.folder)
@@ -81,11 +83,29 @@ def validate_folder(
                 for key in ("made_for_kids", "contains_synthetic_media"):
                     if key in raw and not isinstance(raw[key], bool):
                         add("error", "invalid_json_type", f"{key} must be a boolean.")
+                for key in ("title", "description"):
+                    value = raw.get(key)
+                    if isinstance(value, str) and any(c in value for c in FORBIDDEN_CHARACTERS):
+                        add(
+                            "error",
+                            "forbidden_characters",
+                            f"{key} cannot contain '<' or '>' (YouTube rejects them).",
+                        )
                 if "publish_at" in raw:
                     try:
-                        parse_iso_timestamp(raw["publish_at"])
-                    except (TypeError, ValueError) as exc:
+                        scheduled = parse_iso_timestamp(raw["publish_at"])
+                    except (AttributeError, TypeError, ValueError) as exc:
                         add("error", "invalid_publish_at", str(exc))
+                    else:
+                        if scheduled <= (now or datetime.now(UTC)):
+                            # A warning here: already-uploaded folders keep their old date.
+                            # Planning rejects it for folders that are about to be uploaded.
+                            add(
+                                "warning",
+                                "publish_at_in_past",
+                                f"publish_at {scheduled.isoformat()} is not in the future; "
+                                "this folder cannot be uploaded until it is changed.",
+                            )
         except json.JSONDecodeError as exc:
             add(
                 "error",
@@ -121,10 +141,10 @@ def validate_folder(
 
 
 def validate_folders(
-    folders: list[ContentFolder], config: AppConfig | None = None
+    folders: list[ContentFolder], config: AppConfig | None = None, now: datetime | None = None
 ) -> ValidationResult:
     all_issues: list[ValidationIssue] = []
     for folder in folders:
-        all_issues.extend(validate_folder(folder, config))
+        all_issues.extend(validate_folder(folder, config, now))
     has_error = any(issue.level == "error" for issue in all_issues)
     return ValidationResult(valid=not has_error, issues=all_issues, folders=folders)

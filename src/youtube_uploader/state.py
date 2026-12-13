@@ -7,8 +7,14 @@ from collections.abc import Iterable
 from hashlib import sha256
 from pathlib import Path
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 NOW_SQL = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
+
+# Schema version -> statements that upgrade from the previous version.
+MIGRATIONS: dict[int, list[str]] = {
+    # 2: audit how metadata was produced (provider, model, prompt version, time).
+    2: ["ALTER TABLE content_items ADD COLUMN provenance_json TEXT"],
+}
 
 
 class StateStore:
@@ -82,9 +88,31 @@ class StateStore:
                 """
             )
             connection.execute(
-                "INSERT OR IGNORE INTO schema_meta(key, value) VALUES ('schema_version', ?)",
-                (str(SCHEMA_VERSION),),
+                "INSERT OR IGNORE INTO schema_meta(key, value) VALUES ('schema_version', '1')"
             )
+            self._migrate(connection)
+
+    def _migrate(self, connection: sqlite3.Connection) -> None:
+        """Apply each migration above the stored version, in order, in one transaction."""
+        version = self.schema_version(connection)
+        for target, statements in sorted(MIGRATIONS.items()):
+            if target <= version:
+                continue
+            for statement in statements:
+                connection.execute(statement)
+            connection.execute(
+                "UPDATE schema_meta SET value = ? WHERE key = 'schema_version'", (str(target),)
+            )
+            version = target
+
+    def schema_version(self, connection: sqlite3.Connection | None = None) -> int:
+        if connection is None:
+            with self._connect() as owned:
+                return self.schema_version(owned)
+        row = connection.execute(
+            "SELECT value FROM schema_meta WHERE key = 'schema_version'"
+        ).fetchone()
+        return int(row["value"]) if row else 0
 
     def create_run(self, kind: str = "upload", dry_run: bool = False) -> str:
         run_id = str(uuid.uuid4())
@@ -106,14 +134,15 @@ class StateStore:
         metadata: dict,
         publish_at: str | None,
         status: str = "planned",
+        provenance: dict | None = None,
     ) -> str:
         item_id = str(uuid.uuid4())
         with self._connect() as connection:
             connection.execute(
                 "INSERT INTO content_items("
                 "id, run_id, folder_path, fingerprint, category, playlist_id, metadata_json, "
-                "publish_at, status, created_at, updated_at"
-                f") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, {NOW_SQL}, {NOW_SQL})",
+                "publish_at, status, provenance_json, created_at, updated_at"
+                f") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, {NOW_SQL}, {NOW_SQL})",
                 (
                     item_id,
                     run_id,
@@ -124,6 +153,7 @@ class StateStore:
                     json.dumps(metadata, sort_keys=True),
                     publish_at,
                     status,
+                    json.dumps(provenance, sort_keys=True) if provenance else None,
                 ),
             )
         return item_id

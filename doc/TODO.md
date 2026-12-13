@@ -29,7 +29,9 @@
 - [x] `--skip-invalid` for `upload`/`plan`.
 - [x] `--yes` checked before any LLM call.
 - [ ] Retry transport errors (connection resets) inside the adapter before declaring uncertain.
-- [ ] LLM output robustness: code-fenced JSON, Anthropic retry, truncate/regenerate on overflow,
-  include length constraints in the prompt, record provider/model/prompt version in SQLite.
+- [x] LLM output robustness: code-fenced JSON tolerated, both providers retry malformed output
+  (3 attempts), limits stated in the prompt, overflow shortened instead of aborting, provenance
+  stored in SQLite (schema v2 migration). Overrides now apply before the final validation.
 - [ ] Configurable YouTube category ID (currently hardcoded `22`).
-- [ ] Reject `<`/`>` in titles and descriptions; validate JSON `publish_at` is in the future.
+- [x] Reject `<`/`>` in titles and descriptions (stripped from generated text, rejected in JSON).
+- [x] JSON `publish_at` in the past: warning in `validate`, error in `plan`/`upload`.

@@ -271,3 +271,12 @@ def test_auth_failure_exits_3_before_state(content_folder, config_file, fake):
     result = run("upload", str(content_folder), "--config", str(config_file), "--yes")
     assert result.exit_code == 3
     assert not (config_file.parent / "state").exists()
+
+
+def test_upload_records_metadata_provenance(content_folder, config_file, fake):
+    import json
+
+    assert run("upload", str(content_folder), "--config", str(config_file), "--yes").exit_code == 0
+    provenance = json.loads(items(config_file)[0]["provenance_json"])
+    assert provenance["provider"] == "offline"
+    assert provenance["generated_at"]
