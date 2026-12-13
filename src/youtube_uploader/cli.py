@@ -22,7 +22,7 @@ from .workflow import (
     retry_blocker,
     split_valid,
 )
-from .youtube_client import YouTubeClient
+from .youtube_client import ChannelInfo, YouTubeClient
 
 app = typer.Typer(add_completion=False, help="Local, manual YouTube uploader")
 
@@ -141,6 +141,14 @@ def validate(
         raise typer.Exit(code=2)
 
 
+def _channel_config_or_exit(app_config: AppConfig, channel: str | None) -> AppConfig:
+    try:
+        return app_config.for_channel(channel)
+    except ConfigError as exc:
+        typer.echo(f"Configuration error: {exc}", err=True)
+        raise typer.Exit(code=3) from exc
+
+
 def _prepare(
     path: str,
     category: str | None,
@@ -156,7 +164,7 @@ def _prepare(
             + " (fix these, or pass --skip-invalid to process only the valid folders)"
         )
     store = StateStore.open_existing(app_config.state.database_path)
-    fingerprints, prior = find_already_uploaded(valid, store)
+    fingerprints, prior = find_already_uploaded(valid, store, app_config.active_channel)
     return valid, errors, fingerprints, prior
 
 
@@ -172,6 +180,9 @@ def plan(
     path: Annotated[str, typer.Argument(help="Root, category, or content folder")],
     config: Annotated[str | None, typer.Option("--config", help="Configuration file")] = None,
     category: Annotated[str | None, typer.Option("--category", help="Explicit category")] = None,
+    channel: Annotated[
+        str | None, typer.Option("--channel", help="Channel profile from [channels]")
+    ] = None,
     publish_at: Annotated[
         str | None, typer.Option("--publish-at", help="ISO 8601 UTC schedule")
     ] = None,
@@ -190,6 +201,7 @@ def plan(
 
     Folders already uploaded (per local state) are excluded from the plan and schedule."""
     app_config = _config_or_exit(config)
+    app_config = _channel_config_or_exit(app_config, channel)
     try:
         valid, errors, _, prior = _prepare(path, category, app_config, skip_invalid)
         to_plan = [folder for folder in valid if str(folder.folder) not in prior]
@@ -219,6 +231,8 @@ def plan(
     else:
         _report_skips(errors, prior)
         for item in payload:
+            if app_config.active_channel:
+                typer.echo(f"channel: {app_config.active_channel}")
             typer.echo(f"folder: {item['folder']}")
             typer.echo(f"  title: {item['metadata']['title']}")
             typer.echo(f"  playlist: {item['playlist_id'] or 'none'}")
@@ -235,7 +249,7 @@ def _make_client(app_config: AppConfig) -> YouTubeClient:
     return YouTubeAdapter(app_config.youtube.client_secrets_file, app_config.youtube.token_file)
 
 
-def _authenticate_or_exit(client: YouTubeClient, app_config: AppConfig) -> None:
+def _authenticate_or_exit(client: YouTubeClient, app_config: AppConfig) -> ChannelInfo:
     """Log in, show which channel the login acts for, and stop if it is not the expected one."""
     try:
         client.authenticate()
@@ -258,6 +272,7 @@ def _authenticate_or_exit(client: YouTubeClient, app_config: AppConfig) -> None:
             "Tip: set [youtube] expected_channel to refuse uploads to any other channel.",
             err=True,
         )
+    return channel
 
 
 def _print_outcomes(outcomes: list[ItemOutcome]) -> None:
@@ -289,6 +304,9 @@ def upload(
     path: Annotated[str, typer.Argument(help="Root, category, or content folder")],
     config: Annotated[str | None, typer.Option("--config", help="Configuration file")] = None,
     category: Annotated[str | None, typer.Option("--category", help="Explicit category")] = None,
+    channel: Annotated[
+        str | None, typer.Option("--channel", help="Channel profile from [channels]")
+    ] = None,
     publish_at: Annotated[
         str | None, typer.Option("--publish-at", help="ISO 8601 UTC schedule")
     ] = None,
@@ -308,6 +326,7 @@ def upload(
 
     Folders already uploaded (same folder or identical content in local state) are skipped."""
     app_config = _config_or_exit(config)
+    app_config = _channel_config_or_exit(app_config, channel)
     try:
         valid, errors, fingerprints, prior = _prepare(path, category, app_config, skip_invalid)
     except (ValueError, RuntimeError) as exc:
@@ -354,12 +373,16 @@ def upload(
     )
 
     client = _make_client(app_config)
-    _authenticate_or_exit(client, app_config)
+    logged_in = _authenticate_or_exit(client, app_config)
     store = StateStore(app_config.state.database_path)
-    run_id = store.create_run("upload", dry_run=False)
+    run_id = store.create_run(
+        "upload", dry_run=False, channel_name=app_config.active_channel, channel_id=logged_in.id
+    )
     typer.echo(f"run: {run_id}")
     try:
-        outcomes = execute_uploads(to_upload, plans, fingerprints, store, client, run_id)
+        outcomes = execute_uploads(
+            to_upload, plans, fingerprints, store, client, run_id, app_config.active_channel
+        )
     except RunInterrupted as exc:
         _print_outcomes(exc.outcomes)
         typer.echo(
@@ -389,6 +412,7 @@ def status(
             run = row["run"]
             typer.echo(
                 f"run {run['id']}: {run['status']} ({'dry-run' if run['dry_run'] else 'live'})"
+                + (f" channel={run['channel_name']}" if run.get("channel_name") else "")
             )
             for item in row["items"]:
                 typer.echo(
@@ -403,6 +427,10 @@ def status(
 @app.command("retry")
 def retry(
     config: Annotated[str | None, typer.Option("--config", help="Configuration file")] = None,
+    channel: Annotated[
+        str | None,
+        typer.Option("--channel", help="Channel profile (defaults to the original run's)"),
+    ] = None,
     run_id: Annotated[str | None, typer.Option("--run-id", help="Run to retry")] = None,
     folder: Annotated[str | None, typer.Option("--folder", help="Folder to retry")] = None,
     dry_run: Annotated[bool, typer.Option("--dry-run", help="Report retry plan only")] = False,
@@ -448,6 +476,20 @@ def retry(
         items = [found]
 
     pending = [item for item in items if item["status"] not in DONE_STATUSES]
+    runs = {item["run_id"]: store.get_run(item["run_id"]) for item in items}
+    recorded = {run["channel_name"] for run in runs.values() if run and run["channel_name"]}
+    recorded_ids = {run["channel_id"] for run in runs.values() if run and run["channel_id"]}
+    if len(recorded) > 1:
+        typer.echo("These items belong to different channels; retry them separately.", err=True)
+        raise typer.Exit(code=2)
+    original = next(iter(recorded), None)
+    if channel and original and channel != original:
+        typer.echo(
+            f"Refusing: these items were uploaded with channel '{original}', not '{channel}'.",
+            err=True,
+        )
+        raise typer.Exit(code=2)
+    app_config = _channel_config_or_exit(app_config, channel or original)
     if dry_run:
         for item in items:
             if item["status"] in DONE_STATUSES:
@@ -478,7 +520,14 @@ def retry(
         raise typer.Exit(code=2)
 
     client = _make_client(app_config)
-    _authenticate_or_exit(client, app_config)
+    logged_in = _authenticate_or_exit(client, app_config)
+    if recorded_ids and logged_in.id not in recorded_ids:
+        typer.echo(
+            f"Refusing: logged into {logged_in.describe()}, but these items were uploaded to "
+            f"channel {', '.join(sorted(recorded_ids))}.",
+            err=True,
+        )
+        raise typer.Exit(code=3)
     try:
         outcomes = execute_retry(
             pending,

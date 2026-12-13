@@ -55,7 +55,7 @@ def split_valid(
 
 
 def find_already_uploaded(
-    folders: list[ContentFolder], store: StateStore | None
+    folders: list[ContentFolder], store: StateStore | None, channel_name: str | None = None
 ) -> tuple[dict[str, str], dict[str, dict]]:
     """Fingerprint each folder and look up prior live uploads of the same folder or content.
 
@@ -66,7 +66,7 @@ def find_already_uploaded(
         key = str(folder.folder)
         fingerprints[key] = folder_fingerprint(folder)
         if store is not None:
-            existing = store.find_prior_upload(key, fingerprints[key])
+            existing = store.find_prior_upload(key, fingerprints[key], channel_name)
             if existing:
                 prior[key] = existing
     return fingerprints, prior
@@ -275,6 +275,7 @@ def execute_uploads(
     store: StateStore,
     client: YouTubeClient,
     run_id: str,
+    channel_name: str | None = None,
 ) -> list[ItemOutcome]:
     """Live upload of already-validated, already-deduplicated plans."""
     outcomes: list[ItemOutcome] = []
@@ -282,7 +283,7 @@ def execute_uploads(
         for folder, plan in zip(folders, plans, strict=True):
             key = str(folder.folder)
             # Re-check right before uploading, in case another run recorded it meanwhile.
-            existing = store.find_prior_upload(key, fingerprints[key])
+            existing = store.find_prior_upload(key, fingerprints[key], channel_name)
             if existing:
                 item_id = store.create_item(
                     run_id,

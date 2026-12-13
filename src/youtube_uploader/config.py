@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import tomllib
 from pathlib import Path
 from typing import Literal
@@ -69,6 +70,20 @@ class MetadataConfig(BaseModel):
     max_tags: int = 20
 
 
+class ChannelProfile(BaseModel):
+    """One YouTube channel reachable from the OAuth client, with its own login."""
+
+    handle: str  # "@handle" or "UC..." channel ID; live runs refuse any other channel
+    token_file: Path | None = None  # default: .youtube-uploader/tokens/<name>.json
+    # Playlist IDs belong to one channel, so a profile never falls back to global [playlists].
+    playlists: dict[str, str] = Field(default_factory=dict)
+    category_id: str | None = None
+    category_ids: dict[str, str] | None = None
+
+
+CHANNEL_NAME = re.compile(r"^[A-Za-z0-9_-]+$")
+
+
 class AppConfig(BaseModel):
     state: StateConfig = Field(default_factory=StateConfig)
     youtube: YouTubeConfig = Field(default_factory=YouTubeConfig)
@@ -76,6 +91,48 @@ class AppConfig(BaseModel):
     llm: LLMConfig = Field(default_factory=LLMConfig)
     metadata: MetadataConfig = Field(default_factory=MetadataConfig)
     require_playlist_mapping: bool = False
+    channels: dict[str, ChannelProfile] = Field(default_factory=dict)
+    # Set by for_channel(); None when running without a channel profile.
+    active_channel: str | None = None
+
+    @field_validator("channels")
+    @classmethod
+    def _channel_names(cls, value: dict[str, ChannelProfile]) -> dict[str, ChannelProfile]:
+        bad = sorted(name for name in value if not CHANNEL_NAME.match(name))
+        if bad:
+            raise ValueError("channel names may use letters, digits, - and _: " + ", ".join(bad))
+        return value
+
+    def for_channel(self, name: str | None) -> AppConfig:
+        """The configuration as seen by one channel profile.
+
+        Without profiles, name must be None. With profiles, a name is required, so a live run
+        never guesses which channel to use."""
+        if name is None:
+            if self.channels:
+                raise ConfigError(
+                    "Channels are configured, so choose one with --channel "
+                    f"({', '.join(sorted(self.channels))})."
+                )
+            return self
+        profile = self.channels.get(name)
+        if profile is None:
+            known = ", ".join(sorted(self.channels)) or "none configured"
+            raise ConfigError(f"Unknown channel '{name}' (configured: {known}).")
+        youtube = self.youtube.model_copy(
+            update={
+                "expected_channel": profile.handle,
+                "token_file": profile.token_file
+                or self.state.database_path.parent / "tokens" / f"{name}.json",
+                "category_id": profile.category_id or self.youtube.category_id,
+                "category_ids": profile.category_ids
+                if profile.category_ids is not None
+                else self.youtube.category_ids,
+            }
+        )
+        return self.model_copy(
+            update={"youtube": youtube, "playlists": profile.playlists, "active_channel": name}
+        )
 
 
 class ConfigError(RuntimeError):
@@ -103,6 +160,9 @@ def load_config(explicit_path: str | Path | None = None) -> AppConfig:
     config.state.database_path = _resolve(base, config.state.database_path)
     config.youtube.client_secrets_file = _resolve(base, config.youtube.client_secrets_file)
     config.youtube.token_file = _resolve(base, config.youtube.token_file)
+    for profile in config.channels.values():
+        if profile.token_file is not None:
+            profile.token_file = _resolve(base, profile.token_file)
     return config
 
 

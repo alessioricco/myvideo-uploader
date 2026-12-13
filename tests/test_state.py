@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from youtube_uploader.state import StateStore
+from youtube_uploader.state import SCHEMA_VERSION, StateStore
 
 
 def test_state_run_and_retry_transitions(tmp_path: Path) -> None:
@@ -47,9 +47,9 @@ def test_version_1_database_is_migrated(tmp_path: Path) -> None:
     legacy.close()
 
     store = StateStore(path)
-    assert store.schema_version() == 2
+    assert store.schema_version() == SCHEMA_VERSION
     run_id = store.create_run()
     store.create_item(run_id, "f", "fp", None, None, {}, None, provenance={"provider": "x"})
     assert store.list_status(run_id)[0]["items"][0]["provenance_json"] == '{"provider": "x"}'
     StateStore(path)  # reopening an up-to-date database is a no-op
-    assert store.schema_version() == 2
+    assert store.schema_version() == SCHEMA_VERSION
