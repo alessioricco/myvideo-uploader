@@ -2,9 +2,12 @@ from __future__ import annotations
 
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
+
+# A folder in the serendipity-format v1 layout, or in the older loose layout.
+Layout = Literal["legacy", "v1"]
 
 
 class OverrideMetadata(BaseModel):
@@ -34,6 +37,7 @@ class OverrideMetadata(BaseModel):
 
 class ContentFolder(BaseModel):
     folder: Path
+    layout: Layout = "legacy"
     mp4: list[Path] = Field(default_factory=list)
     txt: list[Path] = Field(default_factory=list)
     thumbnails: list[Path] = Field(default_factory=list)
@@ -41,6 +45,9 @@ class ContentFolder(BaseModel):
     category: str | None = None
     playlist_id: str | None = None
     override: OverrideMetadata | None = None
+    # v1 only: the parsed metadata.json (serendipity_format.Metadata), or None when it is
+    # missing or invalid; validation reports why.
+    v1_metadata: Any = Field(default=None, exclude=True)
 
     @property
     def json(self) -> list[Path]:
@@ -49,6 +56,8 @@ class ContentFolder(BaseModel):
 
 class ValidationIssue(BaseModel):
     folder: str
+    # "error" blocks the folder; "warning" does not; "skipped" means the folder is not
+    # finished yet (a v1 folder without ready.json): it is left out, but the run does not fail.
     level: str
     code: str
     message: str
@@ -77,6 +86,8 @@ class MetadataProvenance(BaseModel):
     provider: str
     model: str | None = None
     prompt_version: str | None = None
+    # For v1 folders: the app that wrote metadata.json, as "name version".
+    producer: str | None = None
     generated_at: str
     attempts: int = 1
 
@@ -85,9 +96,11 @@ class UploadPlan(BaseModel):
     folder: str
     category: str | None
     playlist_id: str | None
+    layout: Layout = "legacy"
+    kind: str = "video"  # v1 "video" or "short"; legacy folders are always "video"
     mp4: str
-    txt: str
-    thumbnail: str
+    txt: str | None = None  # v1 folders have no TXT source
+    thumbnail: str | None = None  # a v1 Short may have no thumbnail
     metadata: GeneratedMetadata
     publish_at: datetime | None
     privacy_status: str = "private"

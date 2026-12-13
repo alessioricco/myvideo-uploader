@@ -8,6 +8,7 @@ import typer
 from .config import AppConfig, ConfigError, load_config
 from .discovery import discover
 from .models import ContentFolder, ValidationIssue
+from .playlists import resolve_playlist
 from .state import StateStore
 from .validation import validate_folders
 from .workflow import (
@@ -19,6 +20,7 @@ from .workflow import (
     execute_retry,
     execute_uploads,
     find_already_uploaded,
+    only_errors,
     retry_blocker,
     split_valid,
 )
@@ -63,14 +65,9 @@ def discover_command(
                     "folders": [
                         {
                             "folder": str(folder.folder),
+                            "layout": folder.layout,
                             "category": folder.category,
-                            "playlist_id": folder.override.playlist_id
-                            if folder.override
-                            else (
-                                app_config.playlists.get(folder.category)
-                                if folder.category
-                                else None
-                            ),
+                            "playlist_id": resolve_playlist(folder, app_config),
                             "mp4": [str(item) for item in folder.mp4],
                             "txt": [str(item) for item in folder.txt],
                             "thumbnails": [str(item) for item in folder.thumbnails],
@@ -85,15 +82,13 @@ def discover_command(
         )
     else:
         for folder in folders:
+            levels = {issue.level for issue in result.issues if issue.folder == str(folder.folder)}
             state = (
-                "valid"
-                if not any(
-                    issue.folder == str(folder.folder) and issue.level == "error"
-                    for issue in result.issues
-                )
-                else "invalid"
+                "invalid" if "error" in levels else "not ready" if "skipped" in levels else "valid"
             )
+            layout = "serendipity-format v1" if folder.layout == "v1" else "legacy"
             typer.echo(f"{state}: {folder.folder}")
+            typer.echo(f"  layout: {layout}")
             typer.echo(f"  category: {folder.category or 'ambiguous'}")
         for issue in result.issues:
             typer.echo(
@@ -155,9 +150,13 @@ def _prepare(
     app_config: AppConfig,
     skip_invalid: bool,
 ) -> tuple[list[ContentFolder], list[ValidationIssue], dict[str, str], dict[str, dict]]:
-    """Local-only preparation: discover, validate, fingerprint, and check prior uploads."""
+    """Local-only preparation: discover, validate, fingerprint, and check prior uploads.
+
+    Returns the issues that keep folders out: errors, and v1 folders not sealed yet
+    (level "skipped"), which are left out without failing the run."""
     folders = discover(path, category)
-    valid, errors = split_valid(folders, app_config)
+    valid, blocking = split_valid(folders, app_config)
+    errors = only_errors(blocking)
     if errors and not skip_invalid:
         raise ValueError(
             "; ".join(f"{issue.folder}: {issue.message}" for issue in errors)
@@ -165,12 +164,15 @@ def _prepare(
         )
     store = StateStore.open_existing(app_config.state.database_path)
     fingerprints, prior = find_already_uploaded(valid, store, app_config.active_channel)
-    return valid, errors, fingerprints, prior
+    return valid, blocking, fingerprints, prior
 
 
-def _report_skips(errors: list[ValidationIssue], prior: dict[str, dict]) -> None:
-    for issue in errors:
-        typer.echo(f"skipped (invalid): {issue.folder}: {issue.message}", err=True)
+def _report_skips(blocking: list[ValidationIssue], prior: dict[str, dict]) -> None:
+    for issue in blocking:
+        if issue.level == "skipped":
+            typer.echo(f"skipped (not ready): {issue.folder}: {issue.message}")
+        else:
+            typer.echo(f"skipped (invalid): {issue.folder}: {issue.message}", err=True)
     for folder, existing in prior.items():
         typer.echo(f"skipped (duplicate): {folder}: {describe_prior(existing)}")
 
@@ -203,7 +205,8 @@ def plan(
     app_config = _config_or_exit(config)
     app_config = _channel_config_or_exit(app_config, channel)
     try:
-        valid, errors, _, prior = _prepare(path, category, app_config, skip_invalid)
+        valid, blocking, _, prior = _prepare(path, category, app_config, skip_invalid)
+        errors = only_errors(blocking)
         to_plan = [folder for folder in valid if str(folder.folder) not in prior]
         plans = build_plans(
             to_plan,
@@ -223,22 +226,33 @@ def plan(
                 {
                     "plans": payload,
                     "skipped_duplicates": {k: describe_prior(v) for k, v in prior.items()},
+                    "not_ready": _json_issues([i for i in blocking if i.level == "skipped"]),
                     "invalid": _json_issues(errors),
                 },
                 indent=2,
             )
         )
     else:
-        _report_skips(errors, prior)
+        _report_skips(blocking, prior)
         for item in payload:
             if app_config.active_channel:
                 typer.echo(f"channel: {app_config.active_channel}")
             typer.echo(f"folder: {item['folder']}")
+            if item["layout"] == "v1":
+                producer = (item["provenance"] or {}).get("producer") or "unknown producer"
+                typer.echo(f"  layout: serendipity-format v1 {item['kind']} ({producer})")
+            else:
+                typer.echo("  layout: legacy")
             typer.echo(f"  title: {item['metadata']['title']}")
+            typer.echo(f"  tags: {', '.join(item['metadata']['tags']) or 'none'}")
+            typer.echo(f"  thumbnail: {item['thumbnail'] or 'none'}")
             typer.echo(f"  playlist: {item['playlist_id'] or 'none'}")
             typer.echo(f"  youtube category: {item['metadata']['youtube_category_id']}")
             typer.echo(f"  publish_at: {item['publish_at'] or 'not scheduled'}")
             typer.echo(f"  privacy: {item['privacy_status']}")
+            typer.echo("  description:")
+            for line in item["metadata"]["description"].splitlines() or [""]:
+                typer.echo(f"    {line}")
     if errors:
         raise typer.Exit(code=2)
 
@@ -328,10 +342,11 @@ def upload(
     app_config = _config_or_exit(config)
     app_config = _channel_config_or_exit(app_config, channel)
     try:
-        valid, errors, fingerprints, prior = _prepare(path, category, app_config, skip_invalid)
+        valid, blocking, fingerprints, prior = _prepare(path, category, app_config, skip_invalid)
     except (ValueError, RuntimeError) as exc:
         typer.echo(f"Upload validation error: {exc}", err=True)
         raise typer.Exit(code=2) from exc
+    errors = only_errors(blocking)
     to_upload = [folder for folder in valid if str(folder.folder) not in prior]
 
     if not dry_run and not yes:
@@ -351,7 +366,7 @@ def upload(
         typer.echo(f"Upload planning error: {exc}", err=True)
         raise typer.Exit(code=2) from exc
 
-    _report_skips(errors, prior)
+    _report_skips(blocking, prior)
     if dry_run:
         for item in plans:
             when = item.publish_at.isoformat() if item.publish_at else "not scheduled"

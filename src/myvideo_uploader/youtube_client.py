@@ -166,6 +166,7 @@ class YouTubeAdapter:
             "tags": tags,
             "categoryId": category_id,
             "defaultLanguage": language,
+            "defaultAudioLanguage": language,
         }
         status = {"privacyStatus": "private", "madeForKids": made_for_kids}
         status["containsSyntheticMedia"] = contains_synthetic_media

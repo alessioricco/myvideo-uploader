@@ -6,7 +6,19 @@ This is a local operator tool. It discovers content, validates it, plans metadat
 
 ## Discovery and category rules
 
-- A content folder has exactly one MP4, one TXT, one supported thumbnail, and optionally one JSON.
+- serendipity-format v1 is the preferred layout (`metadata.json` with `format_version`, sealed by
+  `ready.json`), validated by the pinned `serendipity_format` library. A folder whose
+  `metadata.json` is broken or has a `ready.json` is still v1 (an invalid one), never legacy.
+  Discovery never descends into a v1 folder (`source/`, `captions/`).
+- v1 rules to preserve: never upload an unsealed folder; re-verify the seal right before
+  upload; never read `youtube.txt` or `source/`; send `final_description` as the description;
+  never rewrite producer text or override `made_for_kids` / `contains_synthetic_media` with
+  configuration; v1 has no `publish_at` (use `--publish-at`). Unsealed folders are reported as
+  skipped and do not fail the run. Playlist: `playlist_id`, then `category` mapping, then the
+  path category. v1 fingerprint = SHA-256 of `ready.json`.
+- Legacy layout (below) is deprecated and warned about; remove it in its own change after every
+  producer writes v1.
+- A legacy content folder has exactly one MP4, one TXT, one supported thumbnail, and optionally one JSON.
 - Discovery is recursive from a root and does not use filename matching.
 - Category resolution uses the first component below a discovery root, the basename of a selected category directory, or a valid explicitly supplied category.
 - Ambiguous category context must not be guessed.
@@ -93,6 +105,8 @@ This is a local operator tool. It discovers content, validates it, plans metadat
   `uncertain`.
 - An `uncertain` item whose stored schedule has passed cannot be retried or re-uploaded without
   manual database intervention.
+- Captions in v1 folders are not uploaded: `captions.insert` needs the `youtube.force-ssl`
+  scope, which would change the consent screen during the API audit. Add it after the audit.
 - Thumbnail uploads retry dropped connections; playlist inserts retry only 429/5xx, because
   re-sending an insert after a lost reply could add the video twice.
 

@@ -3,15 +3,69 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime
 
+import serendipity_format as sf
+
 from .config import AppConfig
-from .metadata import FORBIDDEN_CHARACTERS, deterministic_metadata
+from .metadata import FORBIDDEN_CHARACTERS, deterministic_metadata, v1_metadata
 from .models import ContentFolder, ValidationIssue, ValidationResult
+from .playlists import resolve_playlist
 from .scheduling import parse_iso_timestamp
+
+LEGACY_WARNING = (
+    "legacy folder layout; migrate the producer to serendipity-format v1 "
+    "(https://github.com/alessioricco/serendipity-format)"
+)
+
+
+def validate_v1_folder(
+    folder: ContentFolder, config: AppConfig | None = None, checksums: bool = True
+) -> list[ValidationIssue]:
+    """A serendipity-format v1 folder, checked by the library. `not_ready` (no ready.json
+    yet: the producer is still writing or copying) is reported with level "skipped"."""
+    location = str(folder.folder)
+    issues: list[ValidationIssue] = []
+    for issue in sf.validate(folder.folder, checksums=checksums):
+        where = f"{issue.path}: " if issue.path else ""
+        level = "skipped" if issue.code == "not_ready" else issue.severity
+        message = (
+            "not finished: no ready.json yet (the producer seals the folder last)"
+            if issue.code == "not_ready"
+            else where + issue.message
+        )
+        issues.append(
+            ValidationIssue(folder=location, level=level, code=issue.code, message=message)
+        )
+
+    if config is not None and folder.v1_metadata is not None:
+        if config.require_playlist_mapping and not resolve_playlist(folder, config):
+            issues.append(
+                ValidationIssue(
+                    folder=location,
+                    level="error",
+                    code="missing_playlist_mapping",
+                    message=f"No playlist_id in metadata.json and no playlist mapping for "
+                    f"category '{folder.category}'.",
+                )
+            )
+        try:
+            v1_metadata(folder, config)
+        except ValueError as exc:
+            # The uploader's own limits (e.g. [metadata] max_tags) are stricter than the
+            # format: report it; the producer's text is never changed.
+            issues.append(
+                ValidationIssue(
+                    folder=location, level="error", code="invalid_metadata", message=str(exc)
+                )
+            )
+    return issues
 
 
 def validate_folder(
     folder: ContentFolder, config: AppConfig | None = None, now: datetime | None = None
 ) -> list[ValidationIssue]:
+    if folder.layout == "v1":
+        return validate_v1_folder(folder, config)
+
     issues: list[ValidationIssue] = []
     location = str(folder.folder)
 
@@ -127,9 +181,7 @@ def validate_folder(
         )
 
     if config is not None and folder.category:
-        playlist_id = folder.override.playlist_id if folder.override else None
-        if not playlist_id:
-            playlist_id = config.playlists.get(folder.category)
+        playlist_id = resolve_playlist(folder, config)
         if config.require_playlist_mapping and not playlist_id:
             add(
                 "error",
@@ -145,6 +197,7 @@ def validate_folder(
         except ValueError as exc:
             add("error", "invalid_metadata", str(exc))
 
+    add("warning", "legacy_layout", LEGACY_WARNING)
     return issues
 
 
