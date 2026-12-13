@@ -21,7 +21,7 @@ youtube-uploader/
 ├── pyproject.toml
 ├── .gitignore
 ├── doc/
-│   ├── toto.md
+│   ├── TODO.md
 │   ├── memory.md
 │   ├── architecture.md
 │   └── configuration.md
@@ -67,7 +67,7 @@ Use Python 3.11 or newer.
 
 Create these files first:
 
-### `doc/toto.md`
+### `doc/TODO.md`
 
 Maintain this as the active implementation checklist. It must include:
 
@@ -598,7 +598,7 @@ The README must provide:
 
 The project is complete only when:
 
-1. `AGENTS.md`, `doc/toto.md`, and `doc/memory.md` exist and reflect the project.
+1. `AGENTS.md`, `doc/TODO.md`, and `doc/memory.md` exist and reflect the project.
 2. The application installs locally.
 3. All required CLI commands exist and provide help text.
 4. Discovery and validation work without network access.

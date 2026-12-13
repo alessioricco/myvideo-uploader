@@ -21,3 +21,15 @@
 - Live operations require the `upload` or `retry` command plus `--yes`.
 - Real YouTube operations are adapter-backed and excluded from the unit test suite.
 - YouTube scheduling constraints remain subject to API validation and account capability.
+- [x] Duplicate-upload prevention in `upload` (folder path or content fingerprint).
+- [x] Interrupted/unconfirmed uploads recorded as `uncertain`; retry requires
+  `--allow-uncertain-retry`.
+- [x] Retry reuses stored metadata and schedule; checks fingerprints.
+- [x] Discovery ignores hidden files; stray files in root/category folders no longer hide content.
+- [x] `--skip-invalid` for `upload`/`plan`.
+- [x] `--yes` checked before any LLM call.
+- [ ] Retry transport errors (connection resets) inside the adapter before declaring uncertain.
+- [ ] LLM output robustness: code-fenced JSON, Anthropic retry, truncate/regenerate on overflow,
+  include length constraints in the prompt, record provider/model/prompt version in SQLite.
+- [ ] Configurable YouTube category ID (currently hardcoded `22`).
+- [ ] Reject `<`/`>` in titles and descriptions; validate JSON `publish_at` is in the future.

@@ -5,7 +5,14 @@ from pathlib import Path
 from typing import Protocol
 
 
+class UncertainUploadError(RuntimeError):
+    """The video upload did not confirm success, but YouTube may still have created the video.
+    Retrying blindly could create a duplicate."""
+
+
 class YouTubeClient(Protocol):
+    def authenticate(self) -> None: ...
+
     def upload_video(
         self,
         mp4: Path,
@@ -59,7 +66,7 @@ class YouTubeAdapter:
                 credentials = flow.run_local_server(port=0)
             self.token_file.parent.mkdir(parents=True, exist_ok=True)
             try:
-                self.token_file.chmod(0o700)
+                self.token_file.parent.chmod(0o700)
             except OSError:
                 pass
             self.token_file.write_text(credentials.to_json(), encoding="utf-8")
@@ -111,10 +118,18 @@ class YouTubeAdapter:
                 media_body=MediaFileUpload(str(mp4), mimetype="video/mp4", resumable=True),
             )
         )
-        response = _execute_with_backoff(request)
-        video_id = response.get("id")
+        try:
+            response = _execute_with_backoff(request)
+        except Exception as exc:
+            status_code = getattr(getattr(exc, "resp", None), "status", None)
+            if isinstance(status_code, int) and 400 <= status_code < 500 and status_code != 429:
+                raise  # YouTube rejected the request; no video was created.
+            raise UncertainUploadError(
+                f"Video upload did not confirm completion and may exist on YouTube: {exc}"
+            ) from exc
+        video_id = response.get("id") if isinstance(response, dict) else None
         if not video_id:
-            raise RuntimeError("YouTube upload succeeded but no video ID was returned")
+            raise UncertainUploadError("YouTube upload finished but returned no video ID")
         return video_id
 
     def upload_thumbnail(self, video_id: str, thumbnail: Path) -> None:
