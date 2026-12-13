@@ -19,6 +19,8 @@ class YouTubeConfig(BaseModel):
     default_language: str = "en"
     default_made_for_kids: bool = False
     contains_synthetic_media: bool = False
+    # Refuse live operations unless logged into this channel: "@handle" or a "UC..." channel ID.
+    expected_channel: str | None = None
     # YouTube video category (22 = People & Blogs). See README for common IDs.
     category_id: str = "22"
     # Optional per-folder-category override, e.g. science = "28".

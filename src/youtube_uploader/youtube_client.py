@@ -5,6 +5,7 @@ import socket
 import ssl
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -32,6 +33,25 @@ def _transport_errors() -> tuple[type[BaseException], ...]:
     return tuple(errors)
 
 
+@dataclass(frozen=True)
+class ChannelInfo:
+    id: str
+    title: str
+    handle: str | None = None
+
+    def describe(self) -> str:
+        return f"{self.title} ({self.handle + ', ' if self.handle else ''}{self.id})"
+
+    def matches(self, expected: str) -> bool:
+        """Match a channel ID exactly, or a handle case-insensitively with or without '@'."""
+        wanted = expected.strip()
+        if wanted == self.id:
+            return True
+        if not self.handle:
+            return False
+        return wanted.lstrip("@").lower() == self.handle.lstrip("@").lower()
+
+
 class UncertainUploadError(RuntimeError):
     """The video upload did not confirm success, but YouTube may still have created the video.
     Retrying blindly could create a duplicate."""
@@ -39,6 +59,8 @@ class UncertainUploadError(RuntimeError):
 
 class YouTubeClient(Protocol):
     def authenticate(self) -> None: ...
+
+    def channel(self) -> ChannelInfo: ...
 
     def upload_video(
         self,
@@ -103,6 +125,18 @@ class YouTubeAdapter:
             except OSError:
                 pass
         self._youtube = build("youtube", "v3", credentials=credentials)
+
+    def channel(self) -> ChannelInfo:
+        """The channel the stored login acts for (1 quota unit)."""
+        request = self._service().channels().list(part="snippet", mine=True)
+        response = execute_with_backoff(request, retry_transport=True)
+        items = response.get("items") if isinstance(response, dict) else None
+        if not items:
+            raise RuntimeError("This Google account has no YouTube channel")
+        snippet = items[0].get("snippet", {})
+        return ChannelInfo(
+            id=items[0]["id"], title=snippet.get("title", ""), handle=snippet.get("customUrl")
+        )
 
     def _service(self):
         if self._youtube is None:

@@ -45,6 +45,9 @@ This is a local operator tool. It discovers content, validates it, plans metadat
   any successful chunk. 4xx errors are never retried. Exhaustion → `uncertain`.
 - The YouTube category ID comes from config (`category_id`, `category_ids`), is stored in the
   item's metadata as `youtube_category_id`, and is reused by `retry`. Never set by a model.
+- After login, live runs call `channels.list(mine=True)`, print the channel, and exit 3 if it
+  does not match `[youtube] expected_channel` (handle case-insensitive, or exact channel ID),
+  before any state is written or file uploaded.
 - Live runs and the adapter are in `workflow.execute_uploads` / `execute_retry`; the CLI injects
   the client via `cli._make_client`, which tests replace with a fake.
 

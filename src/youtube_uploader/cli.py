@@ -235,12 +235,29 @@ def _make_client(app_config: AppConfig) -> YouTubeClient:
     return YouTubeAdapter(app_config.youtube.client_secrets_file, app_config.youtube.token_file)
 
 
-def _authenticate_or_exit(client: YouTubeClient) -> None:
+def _authenticate_or_exit(client: YouTubeClient, app_config: AppConfig) -> None:
+    """Log in, show which channel the login acts for, and stop if it is not the expected one."""
     try:
         client.authenticate()
+        channel = client.channel()
     except Exception as exc:
         typer.echo(f"YouTube authentication failed: {exc}", err=True)
         raise typer.Exit(code=3) from exc
+    typer.echo(f"YouTube channel: {channel.describe()}")
+    expected = app_config.youtube.expected_channel
+    if expected and not channel.matches(expected):
+        typer.echo(
+            f"Refusing: logged into {channel.describe()}, but expected_channel is {expected}. "
+            f"Delete {app_config.youtube.token_file} and run again to log in with the right "
+            "account and channel.",
+            err=True,
+        )
+        raise typer.Exit(code=3)
+    if not expected:
+        typer.echo(
+            "Tip: set [youtube] expected_channel to refuse uploads to any other channel.",
+            err=True,
+        )
 
 
 def _print_outcomes(outcomes: list[ItemOutcome]) -> None:
@@ -337,7 +354,7 @@ def upload(
     )
 
     client = _make_client(app_config)
-    _authenticate_or_exit(client)
+    _authenticate_or_exit(client, app_config)
     store = StateStore(app_config.state.database_path)
     run_id = store.create_run("upload", dry_run=False)
     typer.echo(f"run: {run_id}")
@@ -461,7 +478,7 @@ def retry(
         raise typer.Exit(code=2)
 
     client = _make_client(app_config)
-    _authenticate_or_exit(client)
+    _authenticate_or_exit(client, app_config)
     try:
         outcomes = execute_retry(
             pending,

@@ -67,7 +67,11 @@ Edit `youtube-uploader.toml`:
   part of the playlist URL, e.g. `https://www.youtube.com/playlist?list=PLabc123...` → `PLabc123...`.
   Remove the placeholder `PLxxxxxxxxxxxxxxxx` / `PLyyyyyyyyyyyyyyyy` entries. A category without a
   mapping still uploads; it just isn't added to a playlist.
-- **`[youtube]`**: `default_language`, `default_made_for_kids`, `contains_synthetic_media`. Set
+- **`[youtube]`**: set `expected_channel = "@YourHandle"` (or the `UC...` channel ID). Every live
+  run prints the channel it is logged into and refuses to upload anywhere else. To switch
+  account or channel, delete `.youtube-uploader/token.json`; at the next login pick the Google
+  account, then the channel (brand account) on Google's "Choose an account" screens.
+  Also: `default_language`, `default_made_for_kids`, `contains_synthetic_media`. Set
   `contains_synthetic_media = true` if your videos include realistic AI-generated content.
   `category_id` sets the YouTube category (default `"22"`, People & Blogs), and
   `[youtube.category_ids]` can give each content category its own, e.g. `science = "28"` for
