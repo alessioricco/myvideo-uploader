@@ -8,6 +8,8 @@ privacy_status = "private"
 default_language = "en"
 default_made_for_kids = false
 contains_synthetic_media = false
+# Refuse to upload unless logged into this channel ("@handle" or "UC..." channel ID).
+# expected_channel = "@YourChannel"
 # YouTube video category for every upload (22 = People & Blogs).
 category_id = "22"
 

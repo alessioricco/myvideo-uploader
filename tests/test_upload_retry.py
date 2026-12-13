@@ -12,7 +12,7 @@ from typer.testing import CliRunner
 from youtube_uploader import cli
 from youtube_uploader.cli import app
 from youtube_uploader.workflow import retry_blocker
-from youtube_uploader.youtube_client import UncertainUploadError
+from youtube_uploader.youtube_client import ChannelInfo, UncertainUploadError
 
 FUTURE = "2099-01-01T10:00:00Z"
 
@@ -27,6 +27,11 @@ class FakeClient:
 
     def authenticate(self) -> None:
         self.calls.append(("auth",))
+
+    def channel(self) -> ChannelInfo:
+        return self.logged_in
+
+    logged_in = ChannelInfo("UCfake", "Serendipity Here", "@serendipityhere")
 
     def upload_video(
         self, mp4, title, description, tags, language, kids, synthetic, publish_at, category_id
@@ -319,3 +324,32 @@ def test_retry_reuses_stored_category_id(content_folder, config_file, fake):
     result = run("retry", "--folder", str(content_folder), "--config", str(config_file), "--yes")
     assert result.exit_code == 0, result.output
     assert fake.category_ids == ["27", "27"]
+
+
+def test_upload_shows_the_logged_in_channel(content_folder, config_file, fake):
+    result = run("upload", str(content_folder), "--config", str(config_file), "--yes")
+    assert result.exit_code == 0
+    assert "YouTube channel: Serendipity Here (@serendipityhere, UCfake)" in result.output
+
+
+@pytest.mark.parametrize("expected", ["@SerendipityHere", "serendipityhere", "UCfake"])
+def test_expected_channel_match_allows_upload(content_folder, config_file, fake, expected):
+    config_file.write_text(
+        config_file.read_text(encoding="utf-8") + f'[youtube]\nexpected_channel = "{expected}"\n',
+        encoding="utf-8",
+    )
+    result = run("upload", str(content_folder), "--config", str(config_file), "--yes")
+    assert result.exit_code == 0, result.output
+    assert fake.kinds()[0] == "video"
+
+
+def test_wrong_channel_refuses_before_any_upload(content_folder, config_file, fake):
+    config_file.write_text(
+        config_file.read_text(encoding="utf-8") + '[youtube]\nexpected_channel = "@Other"\n',
+        encoding="utf-8",
+    )
+    result = run("upload", str(content_folder), "--config", str(config_file), "--yes")
+    assert result.exit_code == 3
+    assert "Refusing" in result.output
+    assert fake.kinds() == []
+    assert not (config_file.parent / "state").exists()
