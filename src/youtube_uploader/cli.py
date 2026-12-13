@@ -361,10 +361,10 @@ def status(
     run_id: Annotated[str | None, typer.Option("--run-id", help="Specific run")] = None,
     json_output: Annotated[bool, typer.Option("--json", help="JSON output")] = False,
 ) -> None:
-    """List local SQLite runs and item states."""
+    """List local SQLite runs and item states. Never creates a database."""
     app_config = _config_or_exit(config)
-    store = StateStore(app_config.state.database_path)
-    status_rows = store.list_status(run_id)
+    store = StateStore.open_existing(app_config.state.database_path)
+    status_rows = store.list_status(run_id) if store else []
     if json_output:
         typer.echo(json.dumps(status_rows, indent=2))
     else:

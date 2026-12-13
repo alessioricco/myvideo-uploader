@@ -56,3 +56,15 @@ def test_past_json_publish_at_blocks_planning(content_folder: Path) -> None:
     )
     with pytest.raises(ValueError, match="not in the future"):
         build_plans(discover(content_folder, "science"), AppConfig())
+
+
+def test_validate_reports_metadata_problems_offline(content_folder: Path) -> None:
+    from youtube_uploader.config import AppConfig
+
+    tags = ", ".join(f"tag{i}" for i in range(25))
+    (content_folder / "description.txt").write_text(
+        f"TITLE\nT\n\nDESCRIPTION\nD\n\nTAGS\n{tags}\n", encoding="utf-8"
+    )
+    result = validate_folders(discover(content_folder, "science"), AppConfig())
+    assert not result.valid
+    assert any(issue.code == "invalid_metadata" for issue in result.issues)

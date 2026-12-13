@@ -4,7 +4,7 @@ import json
 from datetime import UTC, datetime
 
 from .config import AppConfig
-from .metadata import FORBIDDEN_CHARACTERS
+from .metadata import FORBIDDEN_CHARACTERS, deterministic_metadata
 from .models import ContentFolder, ValidationIssue, ValidationResult
 from .scheduling import parse_iso_timestamp
 
@@ -136,6 +136,14 @@ def validate_folder(
                 "missing_playlist_mapping",
                 f"No playlist mapping for category '{folder.category}'.",
             )
+
+    contract_ok = not any(issue.level == "error" for issue in issues)
+    if config is not None and contract_ok and not config.llm.enabled:
+        # Offline metadata is fully determined by the folder: check it now, not at plan time.
+        try:
+            deterministic_metadata(folder, config)
+        except ValueError as exc:
+            add("error", "invalid_metadata", str(exc))
 
     return issues
 

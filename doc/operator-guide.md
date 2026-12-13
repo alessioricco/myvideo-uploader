@@ -107,12 +107,31 @@ Each video folder must contain **exactly**:
 | File | Rule |
 |---|---|
 | `.mp4` | exactly one |
-| `.txt` | exactly one, used as the description |
+| `.txt` | exactly one, used as the description, or as title/description/tags (see below) |
 | `.jpg` / `.jpeg` / `.png` | exactly one, used as the thumbnail |
 | `.json` | zero or one, optional overrides |
 
 Filenames don't matter. Hidden files (`.DS_Store`, macOS `._*` files) are ignored. Other files in a
 video folder are fine, but a second `.mp4` or `.txt` makes the folder invalid.
+
+If the `.txt` file starts with a line reading exactly `TITLE`, it is read in sections, each
+header alone on its line:
+
+```text
+TITLE
+Corundel: A Pulsar Over Red Sun Oases
+
+DESCRIPTION
+Everything until the next header, kept as written.
+
+TAGS
+Corundel, pulsar, giant planet, sleep music
+```
+
+These values are used exactly as written; if one breaks a limit (title length, `max_tags`, the
+500-character tag total), `validate` reports it rather than cutting it. A JSON file still wins
+field by field. With an LLM provider enabled, the whole file is instead given to the model as
+source material.
 
 The category is the first folder below the path you point the tool at. If you point it at a single
 video folder, the parent folder name is used. Pass `--category NAME` to set it explicitly.
