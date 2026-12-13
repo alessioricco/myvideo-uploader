@@ -23,12 +23,16 @@ class FakeClient:
         self.fail_video: BaseException | None = None
         self.fail_thumbnail = False
         self.fail_playlist = False
+        self.category_ids: list[str] = []
 
     def authenticate(self) -> None:
         self.calls.append(("auth",))
 
-    def upload_video(self, mp4, title, description, tags, language, kids, synthetic, publish_at):
+    def upload_video(
+        self, mp4, title, description, tags, language, kids, synthetic, publish_at, category_id
+    ):
         self.calls.append(("video", mp4.parent.name, title, publish_at))
+        self.category_ids.append(category_id)
         if self.fail_video is not None:
             error, self.fail_video = self.fail_video, None
             raise error
@@ -280,3 +284,38 @@ def test_upload_records_metadata_provenance(content_folder, config_file, fake):
     provenance = json.loads(items(config_file)[0]["provenance_json"])
     assert provenance["provider"] == "offline"
     assert provenance["generated_at"]
+
+
+def test_youtube_category_id_is_configurable_per_category(content_folder, config_file, fake):
+    config_file.write_text(
+        config_file.read_text(encoding="utf-8")
+        + '[youtube]\ncategory_id = "27"\n[youtube.category_ids]\nscience = "28"\n',
+        encoding="utf-8",
+    )
+    assert run("upload", str(content_folder), "--config", str(config_file), "--yes").exit_code == 0
+    assert fake.category_ids == ["28"]
+
+
+def test_non_numeric_category_id_is_a_config_error(content_folder, config_file, fake):
+    config_file.write_text(
+        config_file.read_text(encoding="utf-8") + '[youtube]\ncategory_id = "Science"\n',
+        encoding="utf-8",
+    )
+    result = run("validate", str(content_folder), "--config", str(config_file))
+    assert result.exit_code == 3
+    assert fake.calls == []
+
+
+def test_retry_reuses_stored_category_id(content_folder, config_file, fake):
+    fake.fail_video = RuntimeError("rejected")
+    config_file.write_text(
+        config_file.read_text(encoding="utf-8") + '[youtube]\ncategory_id = "27"\n',
+        encoding="utf-8",
+    )
+    run("upload", str(content_folder), "--config", str(config_file), "--yes")
+    config_file.write_text(
+        config_file.read_text(encoding="utf-8").replace('"27"', '"10"'), encoding="utf-8"
+    )
+    result = run("retry", "--folder", str(content_folder), "--config", str(config_file), "--yes")
+    assert result.exit_code == 0, result.output
+    assert fake.category_ids == ["27", "27"]

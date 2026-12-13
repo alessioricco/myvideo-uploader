@@ -8,6 +8,13 @@ privacy_status = "private"
 default_language = "en"
 default_made_for_kids = false
 contains_synthetic_media = false
+# YouTube video category for every upload (22 = People & Blogs).
+category_id = "22"
+
+# Optional: YouTube category per content category folder.
+[youtube.category_ids]
+# science = "28"   # Science & Technology
+# history = "27"   # Education
 
 [playlists]
 science = "PLxxxxxxxxxxxxxxxx"

@@ -67,6 +67,8 @@ class GeneratedMetadata(BaseModel):
     language: str = "en"
     made_for_kids: bool = False
     contains_synthetic_media: bool = False
+    # Set from configuration after generation, never by a model; stored so retries reuse it.
+    youtube_category_id: str = "22"
 
 
 class MetadataProvenance(BaseModel):

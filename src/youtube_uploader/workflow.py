@@ -125,6 +125,7 @@ def build_plans(
         metadata = provider.generate(request)
         provenance = provenance_for(provider)
         metadata = validate_metadata(apply_override(metadata, folder.override), config)
+        metadata.youtube_category_id = config.youtube.category_for(folder.category)
 
         publish = timestamps[index]
         if folder.override and folder.override.publish_at:
@@ -170,6 +171,7 @@ def _upload_video_stage(
             metadata.made_for_kids,
             metadata.contains_synthetic_media,
             publish_at,
+            metadata.youtube_category_id,
         )
     except KeyboardInterrupt:
         message = "Interrupted during video upload; the video may exist on YouTube"

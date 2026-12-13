@@ -28,10 +28,12 @@
 - [x] Discovery ignores hidden files; stray files in root/category folders no longer hide content.
 - [x] `--skip-invalid` for `upload`/`plan`.
 - [x] `--yes` checked before any LLM call.
-- [ ] Retry transport errors (connection resets) inside the adapter before declaring uncertain.
+- [x] Retry transport errors inside the adapter: chunked resumable upload resumes the same
+  session after drops/429/5xx; thumbnails retry drops; playlist inserts don't (not idempotent).
 - [x] LLM output robustness: code-fenced JSON tolerated, both providers retry malformed output
   (3 attempts), limits stated in the prompt, overflow shortened instead of aborting, provenance
   stored in SQLite (schema v2 migration). Overrides now apply before the final validation.
-- [ ] Configurable YouTube category ID (currently hardcoded `22`).
+- [x] Configurable YouTube category ID: `[youtube] category_id` plus per-category
+  `[youtube.category_ids]`; stored per item and reused by retry.
 - [x] Reject `<`/`>` in titles and descriptions (stripped from generated text, rejected in JSON).
 - [x] JSON `publish_at` in the past: warning in `validate`, error in `plan`/`upload`.

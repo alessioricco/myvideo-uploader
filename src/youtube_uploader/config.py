@@ -5,7 +5,7 @@ import tomllib
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class StateConfig(BaseModel):
@@ -19,6 +19,30 @@ class YouTubeConfig(BaseModel):
     default_language: str = "en"
     default_made_for_kids: bool = False
     contains_synthetic_media: bool = False
+    # YouTube video category (22 = People & Blogs). See README for common IDs.
+    category_id: str = "22"
+    # Optional per-folder-category override, e.g. science = "28".
+    category_ids: dict[str, str] = Field(default_factory=dict)
+
+    @field_validator("category_id")
+    @classmethod
+    def _numeric_category(cls, value: str) -> str:
+        if not value.isdigit():
+            raise ValueError("youtube.category_id must be a numeric YouTube category ID")
+        return value
+
+    @field_validator("category_ids")
+    @classmethod
+    def _numeric_categories(cls, value: dict[str, str]) -> dict[str, str]:
+        bad = sorted(name for name, cid in value.items() if not cid.isdigit())
+        if bad:
+            raise ValueError("youtube.category_ids must be numeric; invalid: " + ", ".join(bad))
+        return value
+
+    def category_for(self, folder_category: str | None) -> str:
+        if folder_category and folder_category in self.category_ids:
+            return self.category_ids[folder_category]
+        return self.category_id
 
 
 class LLMOpenAIConfig(BaseModel):
