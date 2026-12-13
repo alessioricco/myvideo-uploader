@@ -5,6 +5,17 @@ A local, manual command-line tool for discovering content folders, generating Yo
 For step-by-step setup, first upload, and recovery instructions, see the
 [operator guide](doc/operator-guide.md).
 
+## Privacy, terms and YouTube API Services
+
+MyVideo Uploader uses **YouTube API Services**. By using it you agree to the
+[YouTube Terms of Service](https://www.youtube.com/t/terms); Google's handling of data is
+described in the [Google Privacy Policy](https://policies.google.com/privacy).
+
+- [Privacy Policy](PRIVACY.md)
+- [Terms of Service](TERMS.md)
+- Revoke access at any time in your
+  [Google account permissions](https://myaccount.google.com/permissions).
+
 ## Safety model
 
 - Discover, validate, and plan operations do not use the network or create SQLite state.

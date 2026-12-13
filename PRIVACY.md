@@ -66,6 +66,10 @@ This data stays on the user's computer. It is kept until the user deletes it.
 
 The Application never deletes videos or other content from YouTube.
 
+## Terms
+
+Use of the Application is also governed by its [Terms of Service](TERMS.md).
+
 ## Changes
 
 Changes to this policy are published in this file, with a new effective date.
