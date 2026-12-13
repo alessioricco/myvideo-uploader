@@ -228,6 +228,8 @@ myvideo-uploader.toml
 # old names, before the rename
 .youtube-uploader/
 youtube-uploader.toml
+# Personal files (audit evidence, notes); never committed
+/private/
 client_secret*.json
 token.json
 *.sqlite3
