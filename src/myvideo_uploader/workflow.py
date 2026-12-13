@@ -14,6 +14,7 @@ from .llm import MetadataRequest, create_provider, provenance_for
 from .metadata import apply_override, v1_metadata, v1_provenance, validate_metadata
 from .models import ContentFolder, GeneratedMetadata, UploadPlan, ValidationIssue
 from .playlists import resolve_playlist
+from .records import write_record
 from .scheduling import calculate_schedule
 from .state import StateStore, content_fingerprint
 from .validation import validate_folders
@@ -324,15 +325,43 @@ def execute_uploads(
     client: YouTubeClient,
     run_id: str,
     channel_name: str | None = None,
+    records_dir: Path | None = None,
 ) -> list[ItemOutcome]:
-    """Live upload of already-validated, already-deduplicated plans."""
+    """Live upload of already-validated, already-deduplicated plans. With `records_dir`, a
+    readable Markdown record of each uploaded item is written there (see `records`)."""
     outcomes: list[ItemOutcome] = []
     try:
         for folder, plan in zip(folders, plans, strict=True):
-            key = str(folder.folder)
-            # Re-check right before uploading, in case another run recorded it meanwhile.
-            existing = store.find_prior_upload(key, fingerprints[key], channel_name)
-            if existing:
+            current: str | None = None
+            try:
+                key = str(folder.folder)
+                # Re-check right before uploading, in case another run recorded it meanwhile.
+                existing = store.find_prior_upload(key, fingerprints[key], channel_name)
+                if existing:
+                    item_id = store.create_item(
+                        run_id,
+                        key,
+                        fingerprints[key],
+                        plan.category,
+                        plan.playlist_id,
+                        plan.metadata.model_dump(),
+                        None,
+                        "skipped",
+                    )
+                    store.add_event(
+                        run_id, item_id, "duplicate_check", "skipped", describe_prior(existing)
+                    )
+                    outcomes.append(
+                        ItemOutcome(
+                            key,
+                            "skipped",
+                            existing.get("youtube_video_id"),
+                            describe_prior(existing),
+                        )
+                    )
+                    continue
+
+                publish_at = plan.publish_at.isoformat() if plan.publish_at else None
                 item_id = store.create_item(
                     run_id,
                     key,
@@ -340,69 +369,52 @@ def execute_uploads(
                     plan.category,
                     plan.playlist_id,
                     plan.metadata.model_dump(),
-                    None,
-                    "skipped",
+                    publish_at,
+                    "validated",
+                    provenance=plan.provenance.model_dump() if plan.provenance else None,
                 )
-                store.add_event(
-                    run_id, item_id, "duplicate_check", "skipped", describe_prior(existing)
-                )
-                outcomes.append(
-                    ItemOutcome(
-                        key, "skipped", existing.get("youtube_video_id"), describe_prior(existing)
-                    )
-                )
-                continue
-
-            publish_at = plan.publish_at.isoformat() if plan.publish_at else None
-            item_id = store.create_item(
-                run_id,
-                key,
-                fingerprints[key],
-                plan.category,
-                plan.playlist_id,
-                plan.metadata.model_dump(),
-                publish_at,
-                "validated",
-                provenance=plan.provenance.model_dump() if plan.provenance else None,
-            )
-            store.update_item(
-                item_id,
-                "validated",
-                playlist_state="pending" if plan.playlist_id else "not_required",
-                thumbnail_state="pending" if plan.thumbnail else "not_required",
-            )
-            changed = changed_since_planning(key) if plan.layout == "v1" else None
-            if changed:
+                current = item_id
                 store.update_item(
                     item_id,
-                    "failed",
-                    error_class="ContentChanged",
-                    safe_error=changed,
-                    failed_at=_now(),
+                    "validated",
+                    playlist_state="pending" if plan.playlist_id else "not_required",
+                    thumbnail_state="pending" if plan.thumbnail else "not_required",
                 )
-                store.add_event(run_id, item_id, "seal_check", "failed", changed)
-                outcomes.append(ItemOutcome(key, "failed", None, changed))
-                continue
-            video_id, failure = _upload_video_stage(
-                store, client, run_id, item_id, key, Path(plan.mp4), plan.metadata, publish_at
-            )
-            if failure is not None:
-                outcomes.append(failure)
-                continue
-            assert video_id is not None
-            outcomes.append(
-                _finish_stages(
-                    store,
-                    client,
-                    run_id,
-                    item_id,
-                    key,
-                    video_id,
-                    Path(plan.thumbnail) if plan.thumbnail else None,
-                    plan.playlist_id,
-                    thumbnail_optional=plan.kind == "short",
+                changed = changed_since_planning(key) if plan.layout == "v1" else None
+                if changed:
+                    store.update_item(
+                        item_id,
+                        "failed",
+                        error_class="ContentChanged",
+                        safe_error=changed,
+                        failed_at=_now(),
+                    )
+                    store.add_event(run_id, item_id, "seal_check", "failed", changed)
+                    outcomes.append(ItemOutcome(key, "failed", None, changed))
+                    continue
+                video_id, failure = _upload_video_stage(
+                    store, client, run_id, item_id, key, Path(plan.mp4), plan.metadata, publish_at
                 )
-            )
+                if failure is not None:
+                    outcomes.append(failure)
+                    continue
+                assert video_id is not None
+                outcomes.append(
+                    _finish_stages(
+                        store,
+                        client,
+                        run_id,
+                        item_id,
+                        key,
+                        video_id,
+                        Path(plan.thumbnail) if plan.thumbnail else None,
+                        plan.playlist_id,
+                        thumbnail_optional=plan.kind == "short",
+                    )
+                )
+            finally:
+                if current and records_dir is not None:
+                    write_record(store, records_dir, current)
     except KeyboardInterrupt as exc:
         store.update_run_status(run_id, "interrupted")
         raise RunInterrupted(outcomes) from exc
@@ -427,17 +439,22 @@ def execute_retry(
     allow_uncertain: bool = False,
     allow_changed_content: bool = False,
     now: datetime | None = None,
+    records_dir: Path | None = None,
 ) -> list[ItemOutcome]:
     """Retry only the unfinished stages of recorded items, reusing the stored metadata and
     schedule. Never re-uploads an item with a recorded video ID."""
     outcomes: list[ItemOutcome] = []
     try:
         for item in items:
-            outcomes.append(
-                _retry_item(
-                    item, store, client, config, allow_uncertain, allow_changed_content, now
+            try:
+                outcomes.append(
+                    _retry_item(
+                        item, store, client, config, allow_uncertain, allow_changed_content, now
+                    )
                 )
-            )
+            finally:
+                if records_dir is not None:
+                    write_record(store, records_dir, item["id"])
     except KeyboardInterrupt as exc:
         raise RunInterrupted(outcomes) from exc
     return outcomes

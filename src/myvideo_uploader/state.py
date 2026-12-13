@@ -248,6 +248,56 @@ class StateStore:
             ).fetchone()
             return dict(row) if row else None
 
+    def get_item(self, item_id: str) -> dict | None:
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT * FROM content_items WHERE id = ?", (item_id,)
+            ).fetchone()
+            return dict(row) if row else None
+
+    def item_events(self, item_id: str) -> list[dict]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT * FROM events WHERE item_id = ? ORDER BY id", (item_id,)
+            ).fetchall()
+            return [dict(row) for row in rows]
+
+    def items_for_folder(self, folder: str, channel_name: str | None = None) -> list[dict]:
+        """Every recorded item of a folder (all runs, dry or live), oldest first. With a
+        channel name, only that channel's runs and runs recorded without a channel."""
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT ci.*, r.channel_name AS run_channel_name FROM content_items ci "
+                "JOIN runs r ON r.id = ci.run_id WHERE ci.folder_path = ? "
+                "AND (? IS NULL OR r.channel_name IS NULL OR r.channel_name = ?) "
+                "ORDER BY ci.created_at, ci.rowid",
+                (str(Path(folder).resolve()), channel_name, channel_name),
+            ).fetchall()
+            return [dict(row) for row in rows]
+
+    def forget_items(self, item_ids: list[str]) -> None:
+        """Delete these items and their events in one transaction, then any run left with
+        no items. Local state only: nothing on YouTube changes."""
+        if not item_ids:
+            return
+        marks = ",".join("?" for _ in item_ids)
+        with self._connect() as connection:
+            run_ids = [
+                row["run_id"]
+                for row in connection.execute(
+                    f"SELECT DISTINCT run_id FROM content_items WHERE id IN ({marks})", item_ids
+                )
+            ]
+            connection.execute(f"DELETE FROM events WHERE item_id IN ({marks})", item_ids)
+            connection.execute(f"DELETE FROM content_items WHERE id IN ({marks})", item_ids)
+            for run_id in run_ids:
+                left = connection.execute(
+                    "SELECT 1 FROM content_items WHERE run_id = ? LIMIT 1", (run_id,)
+                ).fetchone()
+                if not left:
+                    connection.execute("DELETE FROM events WHERE run_id = ?", (run_id,))
+                    connection.execute("DELETE FROM runs WHERE id = ?", (run_id,))
+
     def find_prior_upload(
         self, folder: str, fingerprint: str, channel_name: str | None = None
     ) -> dict | None:

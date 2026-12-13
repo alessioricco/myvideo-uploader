@@ -276,7 +276,10 @@ myvideo-uploader plan PATH [--config PATH] [--category NAME] [--publish-at DATET
 myvideo-uploader upload PATH [--config PATH] [--category NAME] [--publish-at DATETIME] [--interval-hours HOURS] [--dry-run] [--yes]
 myvideo-uploader status [--config PATH] [--run-id ID] [--json]
 myvideo-uploader retry [--config PATH] (--run-id ID | --folder PATH) [--dry-run] [--yes]
+myvideo-uploader forget --folder PATH [--config PATH] [--channel NAME] [--yes]
 ```
+
+Every command accepts `-h` / `--help`. Keep `doc/commands.md` (the full option reference) in step with the CLI.
 
 Command behavior:
 
@@ -331,6 +334,16 @@ Command behavior:
 - If upload and thumbnail succeeded but playlist insertion failed, retry playlist insertion only.
 - If the remote state is uncertain, require an explicit override such as `--allow-uncertain-retry` and explain the duplication risk.
 - Require `--yes` for live retries.
+
+### `forget`
+
+- Remove a folder's items, their events, and runs left empty from the local database, so the folder can be uploaded again.
+- Without `--yes`, only list what would be removed, including video IDs that remain on YouTube.
+- Never call YouTube, delete remote videos, or delete content files or upload records.
+
+### Upload records
+
+- After each live upload or retry, write a readable Markdown record of the item to `[state] uploads_dir` (default `.myvideo-uploader/uploads/`), never inside a content folder. The database stays authoritative; a failure to write a record must not fail the upload.
 
 Use meaningful exit codes:
 

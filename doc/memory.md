@@ -37,6 +37,14 @@ This is a local operator tool. It discovers content, validates it, plans metadat
 
 ## State
 
+- Upload records (`records.py`): one Markdown file per live item in `[state] uploads_dir`
+  (default `.myvideo-uploader/uploads/`), rewritten after each upload or retry. Never written
+  inside content folders (that would break the rule above and a v1 folder's seal), never read
+  back, and a failure to write one never fails an upload.
+- `forget --folder` deletes a folder's items, their events and emptied runs from the database
+  (preview without `--yes`). It never contacts YouTube or deletes files; it appends a
+  "Forgotten" note to the records, which keep the old video ID.
+
 - SQLite is authoritative for upload and recovery state.
 - Schema changes go in `state.MIGRATIONS` (version → statements), applied in order on open.
   Current version: 2.

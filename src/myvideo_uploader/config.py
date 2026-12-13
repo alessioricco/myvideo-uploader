@@ -11,6 +11,12 @@ from pydantic import BaseModel, Field, field_validator
 
 class StateConfig(BaseModel):
     database_path: Path = Path(".myvideo-uploader/state.sqlite3")
+    # Readable Markdown upload records; default: an "uploads" folder next to the database.
+    uploads_dir: Path | None = None
+
+    @property
+    def records_dir(self) -> Path:
+        return self.uploads_dir or self.database_path.parent / "uploads"
 
 
 class YouTubeConfig(BaseModel):
@@ -158,6 +164,8 @@ def load_config(explicit_path: str | Path | None = None) -> AppConfig:
 
     base = path.parent
     config.state.database_path = _resolve(base, config.state.database_path)
+    if config.state.uploads_dir is not None:
+        config.state.uploads_dir = _resolve(base, config.state.uploads_dir)
     config.youtube.client_secrets_file = _resolve(base, config.youtube.client_secrets_file)
     config.youtube.token_file = _resolve(base, config.youtube.token_file)
     for profile in config.channels.values():

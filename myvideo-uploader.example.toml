@@ -1,5 +1,7 @@
 [state]
 database_path = ".myvideo-uploader/state.sqlite3"
+# Readable Markdown record of each upload; default: "uploads" next to the database.
+# uploads_dir = ".myvideo-uploader/uploads"
 
 [youtube]
 client_secrets_file = "client_secret.json"

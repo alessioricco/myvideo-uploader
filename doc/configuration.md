@@ -2,6 +2,14 @@
 
 Copy `myvideo-uploader.example.toml` to `myvideo-uploader.toml`. Relative paths resolve from the configuration file.
 
+## State and upload records
+
+`[state] database_path` is the SQLite state database (default
+`.myvideo-uploader/state.sqlite3`). `[state] uploads_dir` is where readable Markdown upload
+records are written (default: `uploads` next to the database). Both are local and gitignored by
+default; records contain local folder paths and video IDs, so keep a custom `uploads_dir`
+out of any repository.
+
 ## YouTube category
 
 `[youtube] category_id` sets the YouTube video category for uploads (default `"22"`, People &

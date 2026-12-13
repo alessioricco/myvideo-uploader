@@ -107,7 +107,11 @@ history = "PLyyyyyyyyyyyyyyyy"
 
 ## Commands
 
+Every command lists its options with `-h` (or `--help`), e.g. `myvideo-uploader upload -h`.
+The full reference, with every option, is in [`doc/commands.md`](doc/commands.md).
+
 ```bash
+myvideo-uploader -h
 myvideo-uploader discover content/
 myvideo-uploader validate content/science --category science --json
 myvideo-uploader plan content/science --dry-run --json
@@ -118,6 +122,8 @@ myvideo-uploader status --json
 myvideo-uploader retry --run-id RUN_ID --dry-run
 myvideo-uploader retry --run-id RUN_ID --yes
 myvideo-uploader retry --folder content/science/black-holes --yes
+myvideo-uploader forget --folder content/science/black-holes          # preview
+myvideo-uploader forget --folder content/science/black-holes --yes    # allow re-uploading
 ```
 
 With several channels configured under `[channels.NAME]`, choose one per run; each channel has its
@@ -148,6 +154,11 @@ SQLite state defaults to `.myvideo-uploader/state.sqlite3`. It records runs, fin
   refuses if the source files changed (override with `--allow-changed-content`) or if the stored
   publish time has passed.
 - Hidden files such as macOS `._video.mp4` and `.DS_Store` are ignored during discovery.
+- After each live upload or retry, a readable Markdown record of the item (video ID and links,
+  times, upload duration, file size, metadata, events) is written to
+  `.myvideo-uploader/uploads/`, never into the content folder. See `doc/commands.md`.
+- `forget --folder PATH --yes` removes a folder's records from the database so it can be
+  uploaded again (handy when testing). It never touches YouTube; the old video stays there.
 
 Exit codes: `0` success, `1` failed or partially failed items, `2` validation/usage error (including
 invalid folders skipped with `--skip-invalid`), `3` configuration/authentication error, `4`

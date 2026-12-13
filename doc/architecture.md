@@ -10,6 +10,7 @@
 - `workflow` combines validation, scheduling, metadata, and plans. A v1 folder's fingerprint is
   the SHA-256 of its `ready.json`; its seal is verified again just before the upload stage.
 - `state` owns SQLite runs, items, stages, and events.
+- `records` writes a readable Markdown copy of each live item outside the content folders.
 - `youtube_client` is the OAuth and YouTube Data API adapter.
 - `cli` is the only network-triggering operator interface.
 
