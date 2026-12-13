@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from youtube_uploader.scheduling import calculate_schedule, parse_iso_timestamp
+from myvideo_uploader.scheduling import calculate_schedule, parse_iso_timestamp
 
 
 def test_timezone_normalization() -> None:

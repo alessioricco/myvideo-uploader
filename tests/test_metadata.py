@@ -1,9 +1,9 @@
 from pathlib import Path
 
-from youtube_uploader.config import AppConfig
-from youtube_uploader.discovery import discover
-from youtube_uploader.metadata import deterministic_metadata, validate_metadata
-from youtube_uploader.models import GeneratedMetadata
+from myvideo_uploader.config import AppConfig
+from myvideo_uploader.discovery import discover
+from myvideo_uploader.metadata import deterministic_metadata, validate_metadata
+from myvideo_uploader.models import GeneratedMetadata
 
 
 def test_deterministic_metadata(content_folder: Path) -> None:
@@ -102,7 +102,7 @@ def test_sectioned_tags_are_never_silently_dropped(content_folder: Path) -> None
 
 
 def test_tags_length_counts_like_youtube() -> None:
-    from youtube_uploader.metadata import tags_length
+    from myvideo_uploader.metadata import tags_length
 
     assert tags_length([]) == 0
     assert tags_length(["a"]) == 1

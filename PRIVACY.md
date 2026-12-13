@@ -62,7 +62,7 @@ This data stays on the user's computer. It is kept until the user deletes it.
   https://myaccount.google.com/permissions or through Google's security settings:
   https://security.google.com/settings/security/permissions
 - Delete the local token files and the local state database (by default in the
-  `.youtube-uploader` folder next to the configuration file) to remove all stored data.
+  `.myvideo-uploader` folder next to the configuration file) to remove all stored data.
 
 The Application never deletes videos or other content from YouTube.
 

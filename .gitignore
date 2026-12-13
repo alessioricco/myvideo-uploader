@@ -222,7 +222,10 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-# YouTube uploader local state and credentials
+# MyVideo Uploader local state and credentials
+.myvideo-uploader/
+myvideo-uploader.toml
+# old names, before the rename
 .youtube-uploader/
 youtube-uploader.toml
 client_secret*.json

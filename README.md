@@ -1,4 +1,4 @@
-# YouTube Uploader
+# MyVideo Uploader
 
 A local, manual command-line tool for discovering content folders, generating YouTube metadata, privately uploading videos, scheduling publication, adding thumbnails, and inserting playlists.
 
@@ -20,12 +20,12 @@ Python 3.11 or newer is required.
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -e ".[youtube,llm,dev]"
-youtube-uploader --help
+myvideo-uploader --help
 ```
 
 ## Configuration
 
-Copy `youtube-uploader.example.toml` to `youtube-uploader.toml` and review its paths. Relative paths resolve from the configuration file.
+Copy `myvideo-uploader.example.toml` to `myvideo-uploader.toml` and review its paths. Relative paths resolve from the configuration file.
 
 Google OAuth credentials must be obtained from Google Cloud's YouTube Data API setup. Download the OAuth client-secrets JSON locally and set `youtube.client_secrets_file`; the first live authorization writes a local token file.
 
@@ -65,36 +65,36 @@ history = "PLyyyyyyyyyyyyyyyy"
 ## Commands
 
 ```bash
-youtube-uploader discover content/
-youtube-uploader validate content/science --category science --json
-youtube-uploader plan content/science --dry-run --json
-youtube-uploader upload content/science --dry-run
-youtube-uploader upload content/science --yes
-youtube-uploader upload content/ --yes --skip-invalid   # upload valid folders, report invalid ones
-youtube-uploader status --json
-youtube-uploader retry --run-id RUN_ID --dry-run
-youtube-uploader retry --run-id RUN_ID --yes
-youtube-uploader retry --folder content/science/black-holes --yes
+myvideo-uploader discover content/
+myvideo-uploader validate content/science --category science --json
+myvideo-uploader plan content/science --dry-run --json
+myvideo-uploader upload content/science --dry-run
+myvideo-uploader upload content/science --yes
+myvideo-uploader upload content/ --yes --skip-invalid   # upload valid folders, report invalid ones
+myvideo-uploader status --json
+myvideo-uploader retry --run-id RUN_ID --dry-run
+myvideo-uploader retry --run-id RUN_ID --yes
+myvideo-uploader retry --folder content/science/black-holes --yes
 ```
 
 With several channels configured under `[channels.NAME]`, choose one per run; each channel has its
 own login, playlists and duplicate history (see `doc/operator-guide.md` §1.4):
 
 ```bash
-youtube-uploader plan content/alien --channel serendipity
-youtube-uploader upload content/alien --channel serendipity --yes
+myvideo-uploader plan content/alien --channel serendipity
+myvideo-uploader upload content/alien --channel serendipity --yes
 ```
 
 Scheduling uses timezone-aware ISO 8601 timestamps:
 
 ```bash
-youtube-uploader plan content/ --publish-at 2026-12-05T17:00:00Z --interval-hours 24
-youtube-uploader upload content/ --publish-at 2026-12-05T17:00:00Z --interval-hours 24 --yes
+myvideo-uploader plan content/ --publish-at 2026-12-05T17:00:00Z --interval-hours 24
+myvideo-uploader upload content/ --publish-at 2026-12-05T17:00:00Z --interval-hours 24 --yes
 ```
 
 ## Recovery
 
-SQLite state defaults to `.youtube-uploader/state.sqlite3`. It records runs, fingerprints, metadata, YouTube video IDs, thumbnail and playlist stages, errors, and events. A known video ID prevents a retry from uploading the video again. Content fingerprints detect changed source files.
+SQLite state defaults to `.myvideo-uploader/state.sqlite3`. It records runs, fingerprints, metadata, YouTube video IDs, thumbnail and playlist stages, errors, and events. A known video ID prevents a retry from uploading the video again. Content fingerprints detect changed source files.
 
 - Re-running `upload` on the same root is safe: folders already uploaded (same path, or identical
   content in another folder) are skipped and do not take a schedule slot.

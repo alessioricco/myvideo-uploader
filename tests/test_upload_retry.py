@@ -9,10 +9,10 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from youtube_uploader import cli
-from youtube_uploader.cli import app
-from youtube_uploader.workflow import retry_blocker
-from youtube_uploader.youtube_client import ChannelInfo, UncertainUploadError
+from myvideo_uploader import cli
+from myvideo_uploader.cli import app
+from myvideo_uploader.workflow import retry_blocker
+from myvideo_uploader.youtube_client import ChannelInfo, UncertainUploadError
 
 FUTURE = "2099-01-01T10:00:00Z"
 
@@ -66,7 +66,7 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> FakeClient:
 
 @pytest.fixture
 def config_file(tmp_path: Path) -> Path:
-    path = tmp_path / "youtube-uploader.toml"
+    path = tmp_path / "myvideo-uploader.toml"
     path.write_text(
         '[state]\ndatabase_path = "state/state.sqlite3"\n[playlists]\nscience = "PLscience"\n',
         encoding="utf-8",

@@ -24,7 +24,7 @@ from .workflow import (
 )
 from .youtube_client import ChannelInfo, YouTubeClient
 
-app = typer.Typer(add_completion=False, help="Local, manual YouTube uploader")
+app = typer.Typer(add_completion=False, help="Local, manual uploader for YouTube")
 
 
 def _config_or_exit(config_path: str | None) -> AppConfig:

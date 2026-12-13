@@ -5,7 +5,7 @@ import pytest
 
 @pytest.fixture(autouse=True)
 def isolated_cwd(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Run every test from an empty directory, so a developer's own youtube-uploader.toml,
+    """Run every test from an empty directory, so a developer's own myvideo-uploader.toml,
     state database or OAuth token in the project folder is never read."""
     monkeypatch.chdir(tmp_path_factory.mktemp("cwd"))
 

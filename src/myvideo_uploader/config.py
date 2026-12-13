@@ -10,12 +10,12 @@ from pydantic import BaseModel, Field, field_validator
 
 
 class StateConfig(BaseModel):
-    database_path: Path = Path(".youtube-uploader/state.sqlite3")
+    database_path: Path = Path(".myvideo-uploader/state.sqlite3")
 
 
 class YouTubeConfig(BaseModel):
     client_secrets_file: Path = Path("client_secret.json")
-    token_file: Path = Path(".youtube-uploader/token.json")
+    token_file: Path = Path(".myvideo-uploader/token.json")
     privacy_status: Literal["private"] = "private"
     default_language: str = "en"
     default_made_for_kids: bool = False
@@ -74,7 +74,7 @@ class ChannelProfile(BaseModel):
     """One YouTube channel reachable from the OAuth client, with its own login."""
 
     handle: str  # "@handle" or "UC..." channel ID; live runs refuse any other channel
-    token_file: Path | None = None  # default: .youtube-uploader/tokens/<name>.json
+    token_file: Path | None = None  # default: .myvideo-uploader/tokens/<name>.json
     # Playlist IDs belong to one channel, so a profile never falls back to global [playlists].
     playlists: dict[str, str] = Field(default_factory=dict)
     category_id: str | None = None
@@ -145,7 +145,7 @@ def load_config(explicit_path: str | Path | None = None) -> AppConfig:
         if not path.is_file():
             raise ConfigError(f"Configuration file not found: {path}")
     else:
-        path = Path("youtube-uploader.toml").resolve()
+        path = Path("myvideo-uploader.toml").resolve()
         if not path.is_file():
             return AppConfig()
 

@@ -8,9 +8,9 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from youtube_uploader import cli
-from youtube_uploader.cli import app
-from youtube_uploader.youtube_client import ChannelInfo
+from myvideo_uploader import cli
+from myvideo_uploader.cli import app
+from myvideo_uploader.youtube_client import ChannelInfo
 
 SERENDIPITY = ChannelInfo("UCserendipity", "Serendipity Here", "@serendipityhere")
 OTHER = ChannelInfo("UCother", "Other Channel", "@otherchannel")
@@ -56,7 +56,7 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> FakeClient:
 
 @pytest.fixture
 def config_file(tmp_path: Path) -> Path:
-    path = tmp_path / "youtube-uploader.toml"
+    path = tmp_path / "myvideo-uploader.toml"
     path.write_text(
         """
 [state]

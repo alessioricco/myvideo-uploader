@@ -80,7 +80,7 @@ This is a local operator tool. It discovers content, validates it, plans metadat
 
 ## Configuration
 
-- Configuration is named `youtube-uploader.toml` by default.
+- Configuration is named `myvideo-uploader.toml` by default.
 - Relative paths resolve from the configuration file.
 - Credentials come from environment variables or OAuth files, never content JSON.
 
@@ -95,3 +95,9 @@ This is a local operator tool. It discovers content, validates it, plans metadat
   manual database intervention.
 - Thumbnail uploads retry dropped connections; playlist inserts retry only 429/5xx, because
   re-sending an insert after a lost reply could add the video twice.
+
+## Naming
+
+- The app is named MyVideo Uploader (`myvideo-uploader`, package `myvideo_uploader`). YouTube's
+  API terms forbid "YouTube" in an API client's name, and the YouTube API Services audit
+  checks it, so do not reintroduce it in the app name, command, package or OAuth app name.

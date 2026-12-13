@@ -1,7 +1,7 @@
 from pathlib import Path
 
-from youtube_uploader.discovery import discover
-from youtube_uploader.validation import validate_folders
+from myvideo_uploader.discovery import discover
+from myvideo_uploader.validation import validate_folders
 
 
 def test_discovers_nested_folder_with_arbitrary_names(content_folder: Path) -> None:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from youtube_uploader.youtube_client import MAX_RETRIES, execute_with_backoff, resumable_upload
+from myvideo_uploader.youtube_client import MAX_RETRIES, execute_with_backoff, resumable_upload
 
 
 class HttpError(Exception):
