@@ -60,6 +60,14 @@ This is a local operator tool. It discovers content, validates it, plans metadat
   Raw prompts and responses are never stored.
 - Providers take an injectable `complete(system, user) -> str`; tests use scripted fakes.
 
+- A TXT starting with a `TITLE` line is parsed into TITLE / DESCRIPTION / TAGS sections
+  (`metadata.parse_sectioned_text`). Those values are operator-written: used exactly, never
+  fitted; JSON still overrides them. Plain TXT keeps the old behaviour.
+- Tag total is counted as YouTube does (`metadata.tags_length`: quotes around multi-word tags,
+  commas between), limit 500.
+- `validate` builds offline metadata when the LLM is disabled, so metadata errors surface there
+  rather than at `plan`.
+
 ## Configuration
 
 - Configuration is named `youtube-uploader.toml` by default.

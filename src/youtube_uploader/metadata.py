@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 from .config import AppConfig
 from .models import ContentFolder, GeneratedMetadata, OverrideMetadata
 
@@ -9,28 +11,64 @@ TAGS_TOTAL_MAX = 500
 FORBIDDEN_CHARACTERS = ("<", ">")
 
 
+SECTION_HEADERS = ("TITLE", "DESCRIPTION", "TAGS")
+
+
+def parse_sectioned_text(text: str) -> dict[str, object] | None:
+    """Read a TXT file written as TITLE / DESCRIPTION / TAGS sections, each header alone on
+    its line. Returns None for plain text (no TITLE header on the first non-empty line)."""
+    lines = text.strip().splitlines()
+    if not lines or lines[0].strip() != "TITLE":
+        return None
+    sections: dict[str, list[str]] = {}
+    current: str | None = None
+    for line in lines:
+        if line.strip() in SECTION_HEADERS:
+            current = line.strip()
+            sections.setdefault(current, [])
+        elif current is not None:
+            sections[current].append(line)
+    result: dict[str, object] = {}
+    title = " ".join(part.strip() for part in sections.get("TITLE", []) if part.strip())
+    if title:
+        result["title"] = title
+    if "DESCRIPTION" in sections:
+        result["description"] = "\n".join(sections["DESCRIPTION"]).strip()
+    if "TAGS" in sections:
+        raw = "\n".join(sections["TAGS"])
+        result["tags"] = [tag.strip() for tag in re.split(r"[,\n]", raw) if tag.strip()]
+    return result
+
+
 def deterministic_metadata(
     folder: ContentFolder, config: AppConfig, apply_overrides: bool = True
 ) -> GeneratedMetadata:
+    """Offline metadata. A plain TXT becomes the description and the title comes from the
+    folder name; both are fitted to limits. A sectioned TXT (TITLE / DESCRIPTION / TAGS) is
+    written by the operator, so like JSON overrides its values are used exactly and
+    validated, never shortened."""
     name = folder.folder.name.replace("-", " ").replace("_", " ").strip()
     title = " ".join(word.capitalize() for word in name.split()) or folder.folder.name
 
-    description = ""
+    text = ""
     if folder.txt:
         try:
-            description = folder.txt[0].read_text(encoding="utf-8").strip()
+            text = folder.txt[0].read_text(encoding="utf-8").strip()
         except OSError:
-            description = ""
+            text = ""
+    sections = parse_sectioned_text(text)
 
     metadata = GeneratedMetadata(
         title=title,
-        description=description,
+        description="" if sections is not None else text,
         tags=[folder.category] if folder.category else [],
         language=config.youtube.default_language,
         made_for_kids=config.youtube.default_made_for_kids,
         contains_synthetic_media=config.youtube.contains_synthetic_media,
     )
     metadata = fit_generated_to_limits(metadata, config)
+    if sections:
+        metadata = metadata.model_copy(update=sections)
     if apply_overrides:
         metadata = apply_override(metadata, folder.override)
     return validate_metadata(metadata, config)
@@ -67,15 +105,13 @@ def fit_generated_to_limits(metadata: GeneratedMetadata, config: AppConfig) -> G
         _strip_forbidden(fitted.description).strip(), limits.description_max_length
     )
     tags: list[str] = []
-    total = 0
     for tag in fitted.tags:
         tag = _strip_forbidden(tag).strip()
         if not tag or len(tag) > TAG_MAX_LENGTH or tag in tags:
             continue
-        if len(tags) >= limits.max_tags or total + len(tag) > TAGS_TOTAL_MAX:
+        if len(tags) >= limits.max_tags or tags_length([*tags, tag]) > TAGS_TOTAL_MAX:
             break
         tags.append(tag)
-        total += len(tag)
     fitted.tags = tags
     return fitted
 
@@ -84,21 +120,40 @@ def validate_metadata(metadata: GeneratedMetadata, config: AppConfig) -> Generat
     if not metadata.title.strip():
         raise ValueError("Metadata title cannot be empty")
     if len(metadata.title) > config.metadata.title_max_length:
-        raise ValueError("Metadata title exceeds configured length")
+        raise ValueError(
+            f"Title is {len(metadata.title)} characters; the limit is "
+            f"{config.metadata.title_max_length}"
+        )
     if len(metadata.description) > config.metadata.description_max_length:
-        raise ValueError("Metadata description exceeds configured length")
+        raise ValueError(
+            f"Description is {len(metadata.description)} characters; the limit is "
+            f"{config.metadata.description_max_length}"
+        )
     for label, text in (("title", metadata.title), ("description", metadata.description)):
         if any(char in text for char in FORBIDDEN_CHARACTERS):
             raise ValueError(f"Metadata {label} cannot contain '<' or '>'")
     if len(metadata.tags) > config.metadata.max_tags:
-        raise ValueError("Metadata tag count exceeds configured limit")
+        raise ValueError(
+            f"{len(metadata.tags)} tags exceed max_tags = {config.metadata.max_tags}; "
+            "remove some or raise [metadata] max_tags"
+        )
     if any(not tag or len(tag) > TAG_MAX_LENGTH for tag in metadata.tags):
         raise ValueError(
             f"Each metadata tag must be non-empty and no longer than {TAG_MAX_LENGTH} characters"
         )
-    if sum(len(tag) for tag in metadata.tags) > TAGS_TOTAL_MAX:
-        raise ValueError("Metadata tags exceed YouTube's combined tag limit")
+    if tags_length(metadata.tags) > TAGS_TOTAL_MAX:
+        raise ValueError(
+            f"Tags total {tags_length(metadata.tags)} characters as YouTube counts them "
+            f"(quotes around multi-word tags, commas between); the limit is {TAGS_TOTAL_MAX}"
+        )
     return metadata
+
+
+def tags_length(tags: list[str]) -> int:
+    """Length as YouTube counts it: tags containing spaces are quoted, and joined by commas."""
+    if not tags:
+        return 0
+    return sum(len(tag) + (2 if " " in tag else 0) for tag in tags) + len(tags) - 1
 
 
 def _strip_forbidden(text: str) -> str:

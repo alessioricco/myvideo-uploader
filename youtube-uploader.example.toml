@@ -34,4 +34,4 @@ api_key_env = "ANTHROPIC_API_KEY"
 [metadata]
 title_max_length = 100
 description_max_length = 5000
-max_tags = 20
+max_tags = 30  # YouTube has no tag-count limit, only 500 characters in total

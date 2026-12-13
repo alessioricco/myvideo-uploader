@@ -17,6 +17,12 @@
 
 ## Decisions and risks
 
+- [x] Sectioned TXT (TITLE / DESCRIPTION / TAGS) read as exact operator values; YouTube-style
+  tag-length count; `validate` checks offline metadata.
+- [ ] Generator folders with two MP4s / TXTs / JSONs and no thumbnail (AIVideoStudio output) are
+  still invalid; decide whether the uploader should select `video.mp4` / `youtube.*` itself.
+- [ ] Chapters from generator JSON are not written into the description.
+
 - State database and all local state are never created by `discover` or `validate`.
 - Live operations require the `upload` or `retry` command plus `--yes`.
 - Real YouTube operations are adapter-backed and excluded from the unit test suite.
