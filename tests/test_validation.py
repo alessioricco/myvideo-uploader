@@ -25,3 +25,34 @@ def test_unknown_json_keys_warn(content_folder: Path) -> None:
 def test_explicit_category_resolves(content_folder: Path) -> None:
     folders = discover(content_folder, "science")
     assert folders[0].category == "science"
+
+
+def test_angle_brackets_in_override_are_rejected(content_folder: Path) -> None:
+    (content_folder / "override.json").write_text(
+        json.dumps({"title": "Big <news>"}), encoding="utf-8"
+    )
+    result = validate_folders(discover(content_folder, "science"))
+    assert not result.valid
+    assert any(issue.code == "forbidden_characters" for issue in result.issues)
+
+
+def test_past_json_publish_at_warns_in_validation(content_folder: Path) -> None:
+    (content_folder / "override.json").write_text(
+        json.dumps({"publish_at": "2020-01-01T00:00:00Z"}), encoding="utf-8"
+    )
+    result = validate_folders(discover(content_folder, "science"))
+    assert result.valid
+    assert any(issue.code == "publish_at_in_past" for issue in result.issues)
+
+
+def test_past_json_publish_at_blocks_planning(content_folder: Path) -> None:
+    import pytest
+
+    from youtube_uploader.config import AppConfig
+    from youtube_uploader.workflow import build_plans
+
+    (content_folder / "override.json").write_text(
+        json.dumps({"publish_at": "2020-01-01T00:00:00Z"}), encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="not in the future"):
+        build_plans(discover(content_folder, "science"), AppConfig())

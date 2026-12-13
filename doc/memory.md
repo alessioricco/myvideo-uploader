@@ -26,6 +26,10 @@ This is a local operator tool. It discovers content, validates it, plans metadat
 ## State
 
 - SQLite is authoritative for upload and recovery state.
+- Schema changes go in `state.MIGRATIONS` (version → statements), applied in order on open.
+  Current version: 2.
+- A JSON `publish_at` in the past is a validation warning (already-uploaded folders keep their old
+  date) but a planning error for folders about to be uploaded.
 - `upload` skips any folder whose path or content fingerprint matches a prior live item that has a
   video ID or is `uploading`/`uncertain`. Skipped folders do not consume schedule slots.
 - Video upload outcomes: success (ID stored), `failed` (YouTube 4xx rejection, safe to retry), or
@@ -37,6 +41,18 @@ This is a local operator tool. It discovers content, validates it, plans metadat
   when the stored schedule has passed or the fingerprint changed (`--allow-changed-content`).
 - Live runs and the adapter are in `workflow.execute_uploads` / `execute_retry`; the CLI injects
   the client via `cli._make_client`, which tests replace with a fake.
+
+## Metadata
+
+- Order: provider output (LLM or offline) → fitted to limits → JSON overrides applied field by
+  field → validated. Only generated text is shortened or stripped of `<`/`>`; operator-supplied
+  JSON values are never altered, and invalid ones fail validation.
+- Prompt rules live in the system/instructions channel; TXT and folder data go in the user turn
+  inside `<source>` as JSON, treated as data. Bump `llm.PROMPT_VERSION` when the prompt changes.
+- Malformed model output is retried up to `llm.MAX_ATTEMPTS` times, then the plan fails.
+- Each live item stores `provenance_json` (provider, model, prompt version, time, attempts).
+  Raw prompts and responses are never stored.
+- Providers take an injectable `complete(system, user) -> str`; tests use scripted fakes.
 
 ## Configuration
 
@@ -53,5 +69,4 @@ This is a local operator tool. It discovers content, validates it, plans metadat
   `uncertain`.
 - An `uncertain` item whose stored schedule has passed cannot be retried or re-uploaded without
   manual database intervention.
-- Not yet addressed: LLM output parsing (code-fenced JSON, Anthropic retries, length overflow
-  aborting the plan), configurable YouTube category ID, angle-bracket validation.
+- Not yet addressed: transport-error retries in the adapter, configurable YouTube category ID.

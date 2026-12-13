@@ -38,3 +38,16 @@ def test_malformed_metadata_is_rejected() -> None:
     except ValueError:
         return
     raise AssertionError("Empty title should fail")
+
+
+def test_angle_brackets_are_rejected() -> None:
+    import pytest
+
+    with pytest.raises(ValueError, match="'<' or '>'"):
+        validate_metadata(GeneratedMetadata(title="ok", description="a <b> c"), AppConfig())
+
+
+def test_offline_fallback_strips_angle_brackets_from_txt(content_folder: Path) -> None:
+    (content_folder / "description.txt").write_text("Use x > y wisely", encoding="utf-8")
+    metadata = deterministic_metadata(discover(content_folder)[0], AppConfig())
+    assert metadata.description == "Use x  y wisely"

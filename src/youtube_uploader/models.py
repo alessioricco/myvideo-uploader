@@ -69,6 +69,16 @@ class GeneratedMetadata(BaseModel):
     contains_synthetic_media: bool = False
 
 
+class MetadataProvenance(BaseModel):
+    """Audit record of how metadata was produced. Never contains prompts or keys."""
+
+    provider: str
+    model: str | None = None
+    prompt_version: str | None = None
+    generated_at: str
+    attempts: int = 1
+
+
 class UploadPlan(BaseModel):
     folder: str
     category: str | None
@@ -79,3 +89,4 @@ class UploadPlan(BaseModel):
     metadata: GeneratedMetadata
     publish_at: datetime | None
     privacy_status: str = "private"
+    provenance: MetadataProvenance | None = None
