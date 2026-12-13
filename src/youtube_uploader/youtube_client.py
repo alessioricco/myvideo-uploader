@@ -1,8 +1,35 @@
 from __future__ import annotations
 
+import http.client
+import socket
+import ssl
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
+
+RETRYABLE_STATUS = {429, 500, 502, 503, 504}
+UPLOAD_CHUNK_SIZE = 16 * 1024 * 1024
+MAX_RETRIES = 6
+MAX_DELAY = 32
+
+
+def _transport_errors() -> tuple[type[BaseException], ...]:
+    """Network failures where the request may simply be re-sent."""
+    errors: list[type[BaseException]] = [
+        ConnectionError,
+        TimeoutError,
+        socket.gaierror,
+        ssl.SSLError,
+        http.client.HTTPException,
+    ]
+    try:
+        import httplib2
+
+        errors.append(httplib2.HttpLib2Error)
+    except ImportError:
+        pass
+    return tuple(errors)
 
 
 class UncertainUploadError(RuntimeError):
@@ -23,6 +50,7 @@ class YouTubeClient(Protocol):
         made_for_kids: bool,
         contains_synthetic_media: bool,
         publish_at: str | None = None,
+        category_id: str = "22",
     ) -> str: ...
 
     def upload_thumbnail(self, video_id: str, thumbnail: Path) -> None: ...
@@ -91,6 +119,7 @@ class YouTubeAdapter:
         made_for_kids: bool,
         contains_synthetic_media: bool,
         publish_at: str | None = None,
+        category_id: str = "22",
     ) -> str:
         try:
             from googleapiclient.http import MediaFileUpload
@@ -101,7 +130,7 @@ class YouTubeAdapter:
             "title": title,
             "description": description,
             "tags": tags,
-            "categoryId": "22",
+            "categoryId": category_id,
             "defaultLanguage": language,
         }
         status = {"privacyStatus": "private", "madeForKids": made_for_kids}
@@ -115,11 +144,13 @@ class YouTubeAdapter:
             .insert(
                 part="snippet,status",
                 body={"snippet": snippet, "status": status},
-                media_body=MediaFileUpload(str(mp4), mimetype="video/mp4", resumable=True),
+                media_body=MediaFileUpload(
+                    str(mp4), mimetype="video/mp4", resumable=True, chunksize=UPLOAD_CHUNK_SIZE
+                ),
             )
         )
         try:
-            response = _execute_with_backoff(request)
+            response = resumable_upload(request)
         except Exception as exc:
             status_code = getattr(getattr(exc, "resp", None), "status", None)
             if isinstance(status_code, int) and 400 <= status_code < 500 and status_code != 429:
@@ -146,7 +177,8 @@ class YouTubeAdapter:
                 media_body=MediaFileUpload(str(thumbnail), mimetype=mimetype),
             )
         )
-        _execute_with_backoff(request)
+        # Setting a thumbnail is idempotent, so a dropped connection can be re-sent.
+        execute_with_backoff(request, retry_transport=True)
 
     def insert_playlist(self, video_id: str, playlist_id: str) -> None:
         request = (
@@ -162,29 +194,69 @@ class YouTubeAdapter:
                 },
             )
         )
-        _execute_with_backoff(request)
+        execute_with_backoff(request)
 
 
-def _execute_with_backoff(request, attempts: int = 5):
-    delay = 1
-    last_error = None
-    for _ in range(attempts):
+def _status_code(exc: BaseException) -> int | None:
+    code = getattr(getattr(exc, "resp", None), "status", None)
+    if code is None:
+        code = getattr(exc, "status_code", None)
+    try:
+        return int(code) if code is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def resumable_upload(
+    request: Any,
+    max_retries: int = MAX_RETRIES,
+    sleep: Callable[[float], None] = time.sleep,
+) -> Any:
+    """Send a resumable upload chunk by chunk.
+
+    After a dropped connection or a retryable HTTP status, calling `next_chunk` again resumes
+    the same upload session: the client asks YouTube how many bytes it holds and continues from
+    there. YouTube creates the video only when the final chunk completes, so these retries cannot
+    produce a duplicate. The retry budget resets whenever a chunk succeeds."""
+    transport = _transport_errors()
+    failures = 0
+    response = None
+    while response is None:
+        try:
+            _, response = request.next_chunk()
+        except Exception as exc:
+            code = _status_code(exc)
+            retryable = code in RETRYABLE_STATUS if code is not None else isinstance(exc, transport)
+            if not retryable:
+                raise
+            failures += 1
+            if failures > max_retries:
+                raise
+            sleep(min(2 ** (failures - 1), MAX_DELAY))
+            continue
+        failures = 0
+    return response
+
+
+def execute_with_backoff(
+    request: Any,
+    attempts: int = MAX_RETRIES,
+    retry_transport: bool = False,
+    sleep: Callable[[float], None] = time.sleep,
+) -> Any:
+    """Execute a single request, retrying 429/5xx responses. Dropped connections are retried
+    only when `retry_transport` is set, i.e. when re-sending cannot duplicate a change."""
+    transport = _transport_errors()
+    for attempt in range(1, attempts + 1):
         try:
             return request.execute()
         except Exception as exc:
-            last_error = exc
-            code = getattr(exc, "status_code", None)
-            retryable = code in {429, 500, 502, 503, 504}
-            if hasattr(exc, "resp") and getattr(exc.resp, "status", None) in {
-                429,
-                500,
-                502,
-                503,
-                504,
-            }:
-                retryable = True
-            if not retryable:
+            code = _status_code(exc)
+            if code is not None:
+                retryable = code in RETRYABLE_STATUS
+            else:
+                retryable = retry_transport and isinstance(exc, transport)
+            if not retryable or attempt == attempts:
                 raise
-            time.sleep(delay)
-            delay = min(delay * 2, 16)
-    raise RuntimeError(f"YouTube API retry limit exceeded: {last_error}")
+            sleep(min(2 ** (attempt - 1), MAX_DELAY))
+    raise AssertionError("unreachable")

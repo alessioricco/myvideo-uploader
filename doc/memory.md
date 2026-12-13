@@ -39,6 +39,12 @@ This is a local operator tool. It discovers content, validates it, plans metadat
   the playlist. `retry` runs only stages not recorded as done.
 - `retry` re-uploads with the metadata and `publish_at` stored at the original run, and refuses
   when the stored schedule has passed or the fingerprint changed (`--allow-changed-content`).
+- The MP4 upload is sent with `next_chunk()` in 16 MB chunks. After a dropped connection or
+  429/5xx, calling it again resumes the same session (the library first asks YouTube what it
+  holds), so these retries cannot duplicate the video. Budget: 6 consecutive failures, reset by
+  any successful chunk. 4xx errors are never retried. Exhaustion → `uncertain`.
+- The YouTube category ID comes from config (`category_id`, `category_ids`), is stored in the
+  item's metadata as `youtube_category_id`, and is reused by `retry`. Never set by a model.
 - Live runs and the adapter are in `workflow.execute_uploads` / `execute_retry`; the CLI injects
   the client via `cli._make_client`, which tests replace with a fake.
 
@@ -69,4 +75,5 @@ This is a local operator tool. It discovers content, validates it, plans metadat
   `uncertain`.
 - An `uncertain` item whose stored schedule has passed cannot be retried or re-uploaded without
   manual database intervention.
-- Not yet addressed: transport-error retries in the adapter, configurable YouTube category ID.
+- Thumbnail uploads retry dropped connections; playlist inserts retry only 429/5xx, because
+  re-sending an insert after a lost reply could add the video twice.

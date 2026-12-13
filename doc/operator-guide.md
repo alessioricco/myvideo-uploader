@@ -69,6 +69,9 @@ Edit `youtube-uploader.toml`:
   mapping still uploads; it just isn't added to a playlist.
 - **`[youtube]`**: `default_language`, `default_made_for_kids`, `contains_synthetic_media`. Set
   `contains_synthetic_media = true` if your videos include realistic AI-generated content.
+  `category_id` sets the YouTube category (default `"22"`, People & Blogs), and
+  `[youtube.category_ids]` can give each content category its own, e.g. `science = "28"` for
+  Science & Technology. See `doc/configuration.md` for the list. `plan` shows the one it will use.
 - **`[llm]`**: `provider = "offline"` (the default) builds the title from the folder name
   (`black-holes` → `Black Holes`) and uses the `.txt` file as the description. To generate titles,
   descriptions and tags with a model, set `provider = "openai"` or `"anthropic"`, `enabled = true`,
@@ -260,8 +263,11 @@ or `meta.json`, `retry` refuses. Add `--allow-changed-content` to go ahead with 
 
 ### Interrupted or unconfirmed upload (`uncertain`)
 
-This happens after Ctrl-C, a dropped connection or a YouTube server error during upload. The video
-may or may not exist on YouTube. The tool won't guess, because guessing wrong creates a duplicate.
+This happens after Ctrl-C, or when the connection or YouTube's servers keep failing during upload.
+Short drops are handled for you: the upload is sent in 16 MB pieces and resumes where it stopped,
+retrying up to 6 times in a row with growing pauses (up to 32 seconds). Only when that runs out,
+or you press Ctrl-C, does the item become `uncertain`. The video may or may not exist on YouTube.
+The tool won't guess, because guessing wrong creates a duplicate.
 
 1. Open **YouTube Studio → Content** and look for the video. Check drafts and private videos too.
 2. **If the video is there**, don't retry the upload. Add the thumbnail and playlist in YouTube

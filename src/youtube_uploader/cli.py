@@ -222,6 +222,7 @@ def plan(
             typer.echo(f"folder: {item['folder']}")
             typer.echo(f"  title: {item['metadata']['title']}")
             typer.echo(f"  playlist: {item['playlist_id'] or 'none'}")
+            typer.echo(f"  youtube category: {item['metadata']['youtube_category_id']}")
             typer.echo(f"  publish_at: {item['publish_at'] or 'not scheduled'}")
             typer.echo(f"  privacy: {item['privacy_status']}")
     if errors:
