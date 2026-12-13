@@ -48,6 +48,13 @@ This is a local operator tool. It discovers content, validates it, plans metadat
 - After login, live runs call `channels.list(mine=True)`, print the channel, and exit 3 if it
   does not match `[youtube] expected_channel` (handle case-insensitive, or exact channel ID),
   before any state is written or file uploaded.
+- Channel profiles (`[channels.NAME]`): `AppConfig.for_channel(name)` returns the effective
+  config (token file, expected handle, the profile's own playlists only, category). With any
+  profile configured, `--channel` is required. Runs store `channel_name` and `channel_id`
+  (schema v3); dedup is per channel (runs without a channel match every channel); `retry` uses
+  the original run's channel and refuses a login whose channel ID differs.
+- Tests run from an empty working directory (autouse fixture), so a developer's local config or
+  state is never read.
 - Live runs and the adapter are in `workflow.execute_uploads` / `execute_retry`; the CLI injects
   the client via `cli._make_client`, which tests replace with a fake.
 

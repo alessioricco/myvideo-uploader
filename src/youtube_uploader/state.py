@@ -7,13 +7,18 @@ from collections.abc import Iterable
 from hashlib import sha256
 from pathlib import Path
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 NOW_SQL = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
 
 # Schema version -> statements that upgrade from the previous version.
 MIGRATIONS: dict[int, list[str]] = {
     # 2: audit how metadata was produced (provider, model, prompt version, time).
     2: ["ALTER TABLE content_items ADD COLUMN provenance_json TEXT"],
+    # 3: which channel profile and YouTube channel a run acted on.
+    3: [
+        "ALTER TABLE runs ADD COLUMN channel_name TEXT",
+        "ALTER TABLE runs ADD COLUMN channel_id TEXT",
+    ],
 }
 
 
@@ -114,15 +119,26 @@ class StateStore:
         ).fetchone()
         return int(row["value"]) if row else 0
 
-    def create_run(self, kind: str = "upload", dry_run: bool = False) -> str:
+    def create_run(
+        self,
+        kind: str = "upload",
+        dry_run: bool = False,
+        channel_name: str | None = None,
+        channel_id: str | None = None,
+    ) -> str:
         run_id = str(uuid.uuid4())
         with self._connect() as connection:
             connection.execute(
-                "INSERT INTO runs(id, kind, dry_run, status, created_at, updated_at) "
-                f"VALUES (?, ?, ?, 'pending', {NOW_SQL}, {NOW_SQL})",
-                (run_id, kind, int(dry_run)),
+                "INSERT INTO runs(id, kind, dry_run, status, channel_name, channel_id, "
+                f"created_at, updated_at) VALUES (?, ?, ?, 'pending', ?, ?, {NOW_SQL}, {NOW_SQL})",
+                (run_id, kind, int(dry_run), channel_name, channel_id),
             )
         return run_id
+
+    def get_run(self, run_id: str) -> dict | None:
+        with self._connect() as connection:
+            row = connection.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
+            return dict(row) if row else None
 
     def create_item(
         self,
@@ -232,16 +248,22 @@ class StateStore:
             ).fetchone()
             return dict(row) if row else None
 
-    def find_prior_upload(self, folder: str, fingerprint: str) -> dict | None:
+    def find_prior_upload(
+        self, folder: str, fingerprint: str, channel_name: str | None = None
+    ) -> dict | None:
         """Latest live item for this folder or identical content that has (or may have) a
-        YouTube video: a recorded video ID, or an upload that never reported back."""
+        YouTube video: a recorded video ID, or an upload that never reported back.
+
+        With a channel name, only that channel's runs count, so the same video may go to
+        several channels. Runs recorded without a channel count for every channel."""
         with self._connect() as connection:
             row = connection.execute(
                 "SELECT ci.* FROM content_items ci JOIN runs r ON r.id = ci.run_id "
                 "WHERE r.dry_run = 0 AND (ci.folder_path = ? OR ci.fingerprint = ?) "
                 "AND (ci.youtube_video_id IS NOT NULL OR ci.status IN ('uploading', 'uncertain')) "
+                "AND (? IS NULL OR r.channel_name IS NULL OR r.channel_name = ?) "
                 "ORDER BY ci.created_at DESC, ci.rowid DESC LIMIT 1",
-                (folder, fingerprint),
+                (folder, fingerprint, channel_name, channel_name),
             ).fetchone()
             return dict(row) if row else None
 

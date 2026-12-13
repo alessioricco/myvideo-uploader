@@ -9,6 +9,7 @@ default_language = "en"
 default_made_for_kids = false
 contains_synthetic_media = false
 # Refuse to upload unless logged into this channel ("@handle" or "UC..." channel ID).
+# Not needed when using [channels] below.
 # expected_channel = "@YourChannel"
 # YouTube video category for every upload (22 = People & Blogs).
 category_id = "22"
@@ -37,3 +38,12 @@ api_key_env = "ANTHROPIC_API_KEY"
 title_max_length = 100
 description_max_length = 5000
 max_tags = 30  # YouTube has no tag-count limit, only 500 characters in total
+
+# Several channels under one Google account: one section each, then pass --channel NAME.
+# Each channel logs in once (token in .youtube-uploader/tokens/NAME.json) and uses only its own
+# playlists. With any [channels] section present, --channel is required.
+# [channels.main]
+# handle = "@YourChannel"
+# category_id = "22"
+# [channels.main.playlists]
+# science = "PL..."

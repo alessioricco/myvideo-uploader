@@ -87,6 +87,40 @@ Edit `youtube-uploader.toml`:
 The tool reads `youtube-uploader.toml` from the current directory. To use another file, pass
 `--config PATH` to any command.
 
+### 1.4 Several channels
+
+One Google account can own several YouTube channels (brand accounts), and one OAuth client can
+upload to all of them. Give each channel a section:
+
+```toml
+[channels.serendipity]
+handle = "@SerendipityHere"
+[channels.serendipity.playlists]
+alien = "PL..."              # playlists of this channel only
+
+[channels.second]
+handle = "@SecondChannel"
+category_id = "10"           # optional, overrides [youtube] category_id
+```
+
+Then pass `--channel NAME` to `plan` and `upload`:
+
+```bash
+youtube-uploader upload content/alien --channel serendipity --yes
+```
+
+- The first live run for a channel opens the Google login. Pick your Google account, then **that
+  channel** on the "Choose an account or brand account" screen. The login is saved in
+  `.youtube-uploader/tokens/NAME.json`, so each channel logs in once.
+- Every live run prints the channel it is logged into and stops (exit 3) if it is not the
+  channel's `handle`. To fix a wrong pick, delete that channel's token file and run again.
+- Once `[channels]` exists, `plan` and `upload` require `--channel`, so a run never guesses.
+- Each channel uses only its own playlists; the global `[playlists]` table is ignored.
+- Duplicate protection is per channel: a folder already on one channel is skipped there, but can
+  still be uploaded to another.
+- `retry` goes back to the channel of the original run by itself, and refuses if the login is a
+  different channel, even one with the same handle.
+
 ---
 
 ## 2. Organise your content
@@ -323,6 +357,7 @@ it manually in YouTube Studio after checking it doesn't already exist.
 | `youtube-uploader.toml` | Your configuration | Yes |
 | `client_secret.json` | OAuth client, secret | Keep private |
 | `.youtube-uploader/token.json` | Login token, secret | No, it can be recreated |
+| `.youtube-uploader/tokens/NAME.json` | Login token per channel, secret | No, it can be recreated |
 | `.youtube-uploader/state.sqlite3` | Upload history, video IDs, retry state | **Yes** |
 
 The state database is what prevents duplicate uploads. If you delete it, the tool no longer knows

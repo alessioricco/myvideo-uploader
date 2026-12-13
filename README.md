@@ -77,6 +77,14 @@ youtube-uploader retry --run-id RUN_ID --yes
 youtube-uploader retry --folder content/science/black-holes --yes
 ```
 
+With several channels configured under `[channels.NAME]`, choose one per run; each channel has its
+own login, playlists and duplicate history (see `doc/operator-guide.md` §1.4):
+
+```bash
+youtube-uploader plan content/alien --channel serendipity
+youtube-uploader upload content/alien --channel serendipity --yes
+```
+
 Scheduling uses timezone-aware ISO 8601 timestamps:
 
 ```bash

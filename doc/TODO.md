@@ -17,6 +17,9 @@
 
 ## Decisions and risks
 
+- [x] Multiple channels: `--channel NAME` profiles with own token, playlists, category; per-channel
+  dedup; retry pinned to the original channel.
+
 - [x] Sectioned TXT (TITLE / DESCRIPTION / TAGS) read as exact operator values; YouTube-style
   tag-length count; `validate` checks offline metadata.
 - [ ] Generator folders with two MP4s / TXTs / JSONs and no thumbnail (AIVideoStudio output) are
