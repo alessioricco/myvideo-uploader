@@ -294,6 +294,10 @@ During a live run each folder ends with one line, followed by a summary:
 Exit codes: `0` all good · `1` some items failed · `2` invalid input or usage · `3` configuration
 or login problem · `4` interrupted or uncertain, needs your attention.
 
+Each uploaded item also gets a readable record in `.myvideo-uploader/uploads/` (one Markdown
+file: video ID and Studio link, when, how long, file size, title, tags, description, events).
+Open it in any editor; the run's output ends with the folder's path.
+
 Check what happened at any time (local only, never contacts YouTube):
 
 ```bash
@@ -377,6 +381,18 @@ it manually in YouTube Studio after checking it doesn't already exist.
 | `.myvideo-uploader/token.json` | Login token, secret | No, it can be recreated |
 | `.myvideo-uploader/tokens/NAME.json` | Login token per channel, secret | No, it can be recreated |
 | `.myvideo-uploader/state.sqlite3` | Upload history, video IDs, retry state | **Yes** |
+| `.myvideo-uploader/uploads/*.md` | Readable record of each upload | Optional |
 
 The state database is what prevents duplicate uploads. If you delete it, the tool no longer knows
 which folders were already uploaded, and running `upload` again will upload them again.
+
+To upload one folder again on purpose (for example while testing), don't edit or delete the
+database: use `forget`. It shows what it would remove, and removes it only with `--yes`:
+
+```bash
+myvideo-uploader forget --folder PATH
+myvideo-uploader forget --folder PATH --yes
+```
+
+It only changes the local database. The earlier video stays on YouTube; delete it in YouTube
+Studio if you don't want two copies.

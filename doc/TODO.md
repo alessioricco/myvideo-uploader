@@ -15,6 +15,8 @@
 - [x] Test coverage for critical local and safety paths.
 - [x] README and configuration documentation.
 - [x] Read serendipity-format v1 folders (library pinned at v1.0.0); legacy layout deprecated.
+- [x] Readable Markdown upload records, `forget` command, `-h` on every command,
+  `doc/commands.md` reference.
 
 ## Decisions and risks
 

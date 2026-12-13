@@ -9,6 +9,7 @@ from .config import AppConfig, ConfigError, load_config
 from .discovery import discover
 from .models import ContentFolder, ValidationIssue
 from .playlists import resolve_playlist
+from .records import mark_forgotten
 from .state import StateStore
 from .validation import validate_folders
 from .workflow import (
@@ -26,7 +27,11 @@ from .workflow import (
 )
 from .youtube_client import ChannelInfo, YouTubeClient
 
-app = typer.Typer(add_completion=False, help="Local, manual uploader for YouTube")
+app = typer.Typer(
+    add_completion=False,
+    help="Local, manual uploader for YouTube. Run any command with -h for its options.",
+    context_settings={"help_option_names": ["-h", "--help"]},
+)
 
 
 def _config_or_exit(config_path: str | None) -> AppConfig:
@@ -183,13 +188,20 @@ def plan(
     config: Annotated[str | None, typer.Option("--config", help="Configuration file")] = None,
     category: Annotated[str | None, typer.Option("--category", help="Explicit category")] = None,
     channel: Annotated[
-        str | None, typer.Option("--channel", help="Channel profile from [channels]")
+        str | None,
+        typer.Option("--channel", help="Channel profile name, as configured under channels"),
     ] = None,
     publish_at: Annotated[
-        str | None, typer.Option("--publish-at", help="ISO 8601 UTC schedule")
+        str | None,
+        typer.Option(
+            "--publish-at", help="First publish time, ISO 8601 with timezone (2026-12-20T17:00:00Z)"
+        ),
     ] = None,
     interval_hours: Annotated[
-        float | None, typer.Option("--interval-hours", help="Schedule interval")
+        float | None,
+        typer.Option(
+            "--interval-hours", help="Hours between scheduled videos when several are uploaded"
+        ),
     ] = None,
     dry_run: Annotated[
         bool, typer.Option("--dry-run", help="Do not create state or call APIs")
@@ -319,13 +331,20 @@ def upload(
     config: Annotated[str | None, typer.Option("--config", help="Configuration file")] = None,
     category: Annotated[str | None, typer.Option("--category", help="Explicit category")] = None,
     channel: Annotated[
-        str | None, typer.Option("--channel", help="Channel profile from [channels]")
+        str | None,
+        typer.Option("--channel", help="Channel profile name, as configured under channels"),
     ] = None,
     publish_at: Annotated[
-        str | None, typer.Option("--publish-at", help="ISO 8601 UTC schedule")
+        str | None,
+        typer.Option(
+            "--publish-at", help="First publish time, ISO 8601 with timezone (2026-12-20T17:00:00Z)"
+        ),
     ] = None,
     interval_hours: Annotated[
-        float | None, typer.Option("--interval-hours", help="Schedule interval")
+        float | None,
+        typer.Option(
+            "--interval-hours", help="Hours between scheduled videos when several are uploaded"
+        ),
     ] = None,
     dry_run: Annotated[
         bool, typer.Option("--dry-run", help="Do not authenticate or upload")
@@ -396,7 +415,14 @@ def upload(
     typer.echo(f"run: {run_id}")
     try:
         outcomes = execute_uploads(
-            to_upload, plans, fingerprints, store, client, run_id, app_config.active_channel
+            to_upload,
+            plans,
+            fingerprints,
+            store,
+            client,
+            run_id,
+            app_config.active_channel,
+            records_dir=app_config.state.records_dir,
         )
     except RunInterrupted as exc:
         _print_outcomes(exc.outcomes)
@@ -407,6 +433,7 @@ def upload(
         )
         raise typer.Exit(code=4) from exc
     _print_outcomes(outcomes)
+    typer.echo(f"Upload records: {app_config.state.records_dir}")
     raise typer.Exit(code=_exit_code(outcomes, invalid=bool(errors)))
 
 
@@ -551,6 +578,7 @@ def retry(
             app_config,
             allow_uncertain=allow_uncertain_retry,
             allow_changed_content=allow_changed_content,
+            records_dir=app_config.state.records_dir,
         )
     except RunInterrupted as exc:
         _print_outcomes(exc.outcomes)
@@ -561,7 +589,57 @@ def retry(
         if all(item["status"] in DONE_STATUSES for item in run_items):
             store.update_run_status(touched_run, "completed")
     _print_outcomes(outcomes)
+    typer.echo(f"Upload records: {app_config.state.records_dir}")
     raise typer.Exit(code=_exit_code(outcomes))
+
+
+@app.command("forget")
+def forget(
+    folder: Annotated[str, typer.Option("--folder", help="Content folder to forget")],
+    config: Annotated[str | None, typer.Option("--config", help="Configuration file")] = None,
+    channel: Annotated[
+        str | None,
+        typer.Option("--channel", help="Only this channel profile's records of the folder"),
+    ] = None,
+    yes: Annotated[bool, typer.Option("--yes", help="Confirm removal")] = False,
+) -> None:
+    """Remove a folder's records from the local state database, so it can be uploaded again.
+
+    Local only: never contacts YouTube, and never deletes videos, content files or upload
+    records (their Markdown file gets a "forgotten" note). Without --yes, only shows what
+    would be removed. Uploading the folder again creates a new, separate YouTube video."""
+    app_config = _config_or_exit(config)
+    store = StateStore.open_existing(app_config.state.database_path)
+    found = store.items_for_folder(folder, channel) if store else []
+    if not found:
+        typer.echo(f"No records for folder: {folder}")
+        return
+    on_youtube = [item for item in found if item["youtube_video_id"]]
+    uncertain = [item for item in found if item["status"] in {"uploading", "uncertain"}]
+    for item in found:
+        typer.echo(
+            f"{item['created_at'][:19]} run {item['run_id'][:8]} "
+            f"channel={item['run_channel_name'] or 'default'} status={item['status']} "
+            f"video={item['youtube_video_id'] or 'none'}"
+        )
+    if on_youtube:
+        ids = ", ".join(item["youtube_video_id"] for item in on_youtube)
+        typer.echo(
+            f"Note: these videos stay on YouTube: {ids}. Delete them in YouTube Studio if you "
+            "do not want two copies after uploading again."
+        )
+    if uncertain:
+        typer.echo(
+            "Note: an upload with unknown result is among these; check YouTube Studio for a "
+            "video that may exist."
+        )
+    if not yes:
+        typer.echo(f"Would remove {len(found)} record(s). Pass --yes to remove them.")
+        return
+    store.forget_items([item["id"] for item in found])
+    for item in found:
+        mark_forgotten(app_config.state.records_dir, item)
+    typer.echo(f"Removed {len(found)} record(s) for {folder}.")
 
 
 def main() -> None:
