@@ -74,6 +74,8 @@ class FakeClient:
         self.calls: list[tuple] = []
         self.uploads: list[dict] = []
         self.fail_thumbnail = False
+        self.fail_playlist = False
+        self.fail_video = False
 
     def authenticate(self) -> None:
         self.calls.append(("auth",))
@@ -85,6 +87,9 @@ class FakeClient:
         self, mp4, title, description, tags, language, kids, synthetic, publish_at, category_id
     ):
         self.calls.append(("video", mp4.parent.name))
+        if self.fail_video:
+            self.fail_video = False
+            raise RuntimeError("upload rejected")
         self.uploads.append(
             dict(
                 title=title,
@@ -105,6 +110,9 @@ class FakeClient:
 
     def insert_playlist(self, video_id, playlist_id):
         self.calls.append(("playlist", video_id, playlist_id))
+        if self.fail_playlist:
+            self.fail_playlist = False
+            raise RuntimeError("playlist not found")
 
     def kinds(self) -> list[str]:
         return [call[0] for call in self.calls if call[0] != "auth"]
@@ -368,3 +376,43 @@ def test_v1_code_path_never_reads_youtube_txt_or_source(root, config, monkeypatc
     # The library compares youtube.txt to metadata.json during validation (a warning only);
     # the uploader's own code never reads it, and nothing reads source/.
     assert not any("source" in path.parts for path in opened)
+
+
+def test_retry_short_without_thumbnail_retries_only_the_playlist(root, config_file, fake):
+    folder = make_v1(root / "ambient" / "short-01", kind="short", thumbnail=False, chapters=None)
+    fake.fail_playlist = True
+    first = run("upload", str(root), "--config", str(config_file), "--yes")
+    assert first.exit_code == 1, first.output
+    assert items(config_file)[0]["status"] == "playlist_pending"
+    fake.calls.clear()
+    result = run("retry", "--folder", str(folder), "--config", str(config_file), "--yes")
+    assert result.exit_code == 0, result.output
+    assert fake.kinds() == ["playlist"]
+    assert items(config_file)[0]["status"] == "completed"
+
+
+def test_retry_after_failed_upload_reuses_v1_metadata(root, config_file, fake):
+    folder = make_v1(root / "ambient" / "rain-01")
+    fake.fail_video = True
+    first = run("upload", str(root), "--config", str(config_file), "--yes")
+    assert first.exit_code == 1, first.output
+    result = run("retry", "--folder", str(folder), "--config", str(config_file), "--yes")
+    assert result.exit_code == 0, result.output
+    assert fake.kinds() == ["video", "video", "thumbnail", "playlist"]
+    assert fake.uploads[-1]["description"] == FINAL_DESCRIPTION
+    assert items(config_file)[0]["status"] == "completed"
+
+
+def test_retry_refuses_a_v1_folder_changed_after_the_run(root, config_file, fake):
+    folder = make_v1(root / "ambient" / "rain-01")
+    fake.fail_video = True
+    run("upload", str(root), "--config", str(config_file), "--yes")
+    (folder / "video.mp4").write_bytes(b"edited video")
+    broken = run("retry", "--folder", str(folder), "--config", str(config_file), "--yes")
+    assert broken.exit_code == 4
+    assert "not valid" in broken.output
+    sf.seal(folder)  # resealed: valid again, but not the content of the original run
+    changed = run("retry", "--folder", str(folder), "--config", str(config_file), "--yes")
+    assert changed.exit_code == 4
+    assert "--allow-changed-content" in changed.output
+    assert fake.kinds() == ["video"]

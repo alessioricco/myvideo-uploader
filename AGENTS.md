@@ -100,7 +100,22 @@ Do not store credentials, OAuth tokens, personal video content, channel IDs, API
 
 The tool operates on a content root or one content folder.
 
-A valid content folder contains exactly:
+### serendipity-format v1 folders (preferred)
+
+A folder whose `metadata.json` declares a `format_version` is a serendipity-format v1 folder (https://github.com/alessioricco/serendipity-format, library pinned in `pyproject.toml`). For these folders the rules below about loose files, TXT descriptions and JSON overrides do not apply; instead:
+
+- Validate with the `serendipity_format` library. Never upload a folder without a valid `ready.json` seal; report it as skipped (not ready) without failing the run. Verify the seal again right before upload.
+- Take all metadata from `metadata.json`; send `final_description` as the description. Do not call an LLM, shorten, or rewrite producer text, and never override `made_for_kids` or `contains_synthetic_media` with configuration. Report values that break this tool's limits as errors.
+- Never read `youtube.txt` or anything under `source/`, and never discover subfolders of a v1 folder as content.
+- v1 has no `publish_at` or privacy field: scheduling comes from `--publish-at`, and uploads stay private.
+- Playlist: `playlist_id`, then the mapping of `category`, then the path-based category.
+- Captions in `captions/` are not uploaded until the owner approves the extra OAuth scope.
+
+### Legacy folders (deprecated)
+
+Folders in the loose layout below keep working, with a deprecation warning, until every producer writes v1. Remove legacy support only in its own change, when the owner asks.
+
+A valid legacy content folder contains exactly:
 
 - One video file with extension `.mp4`.
 - One plain-text description file with extension `.txt`.
