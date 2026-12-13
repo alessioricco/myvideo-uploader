@@ -46,3 +46,20 @@
   `[youtube.category_ids]`; stored per item and reused by retry.
 - [x] Reject `<`/`>` in titles and descriptions (stripped from generated text, rejected in JSON).
 - [x] JSON `publish_at` in the past: warning in `validate`, error in `plan`/`upload`.
+
+## Improvements backlog
+
+Not started; order is not a priority ranking.
+
+- [ ] Accept AIVideoStudio generator folders as they are (pick `video.mp4` / `youtube.*` among
+  two MP4s, TXTs and JSONs; handle the missing thumbnail).
+- [ ] Turn generator-JSON chapters into description timestamps.
+- [ ] Upload subtitle files as YouTube captions.
+- [ ] Upload the vertical video as a Short.
+- [ ] Show upload progress for large files.
+- [ ] Quota-aware batches: estimate API units per run and stop before the daily quota.
+- [ ] Resolve `uncertain` uploads automatically by looking the video up on the channel.
+- [ ] Check processing status after upload and report failed or rejected processing.
+- [ ] Create playlists by name when no playlist ID is configured.
+- [ ] YouTube API Services audit: videos uploaded through an unaudited API project are locked
+  private, so scheduled publication cannot take effect until the project passes the audit.
