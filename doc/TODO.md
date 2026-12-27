@@ -61,6 +61,8 @@ Not started; order is not a priority ranking.
 - [ ] Upload subtitle files as YouTube captions (v1 `captions/`; needs the `youtube.force-ssl`
   scope, so after the API audit, behind a config flag).
 - [x] Upload the vertical video as a Short (v1 `kind: "short"`, thumbnail optional).
+- [ ] Try one real private upload with a serendipity-format v1 folder; so far v1 reading, the upload
+  records and `forget` are tested only with a fake YouTube connection.
 - [ ] Remove the legacy folder layout once every producer writes serendipity-format v1.
 - [ ] Show upload progress for large files.
 - [ ] Quota-aware batches: estimate API units per run and stop before the daily quota.
