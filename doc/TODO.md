@@ -64,11 +64,13 @@ Not started; order is not a priority ranking.
 - [ ] Upload subtitle files as YouTube captions (v1 `captions/`; needs the `youtube.force-ssl`
   scope, behind a config flag; the audit has passed, the owner will schedule it later).
 - [x] Upload the vertical video as a Short (v1 `kind: "short"`, thumbnail optional).
-- [ ] Try one real private upload with a serendipity-format v1 folder; so far v1 reading, the upload
-  records and `forget` are tested only with a fake YouTube connection.
+- [x] Try one real private upload with a serendipity-format v1 folder: a 26 GB, 2-hour ambient
+  video uploaded privately with its thumbnail and upload record (2026-12-31). `forget` and the
+  progress line are still tested only with a fake YouTube connection.
 - [ ] Remove the legacy folder layout once every producer writes serendipity-format v1.
 - [x] Show upload progress for large files (sent, total, speed, time left).
 - [ ] Quota-aware batches: estimate API units per run and stop before the daily quota.
+  Less urgent after the audit: an upload costs 1 unit, up to 100 a day.
 - [ ] Resolve `uncertain` uploads automatically by looking the video up on the channel.
 - [ ] Check processing status after upload and report failed or rejected processing.
 - [ ] Create playlists by name when no playlist ID is configured.
