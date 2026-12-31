@@ -16,6 +16,7 @@
 - [x] README and configuration documentation.
 - [x] Read serendipity-format v1 folders (library pinned at v1.0.0); legacy layout deprecated.
 - [x] `mark-uploaded`: record videos uploaded by hand so they are not uploaded again.
+- [x] Hash big v1 videos once per upload; plan and discover check seals by size only.
 - [x] Renew an expired Google login automatically (browser sign-in instead of exit code 3).
 - [x] Readable Markdown upload records, `forget` command, `-h` on every command,
   `doc/commands.md` reference.

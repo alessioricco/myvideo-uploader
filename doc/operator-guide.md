@@ -135,7 +135,9 @@ layout need nothing else: one folder per video with `video.mp4`, `thumbnail.jpg|
 `metadata.json`, `youtube.txt` and `ready.json`. Everything uploaded comes from
 `metadata.json`; `youtube.txt` and `source/` are never read. The app writes `ready.json` last:
 until then the folder shows as `skipped (not ready)` and nothing fails. If a file changes after
-`ready.json` was written, the folder is refused; ask the app to write it again.
+`ready.json` was written, the folder is refused; ask the app to write it again. `plan`
+compares file sizes only, so it stays fast with long videos; `validate` and the upload itself
+read every file to compare its SHA-256.
 
 The playlist comes from `playlist_id` in `metadata.json`, else from its `category`, else from
 the folder path as below. Schedule with `--publish-at`. Check a folder by hand with

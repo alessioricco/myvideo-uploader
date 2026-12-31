@@ -450,3 +450,65 @@ def test_mark_uploaded_refuses_an_unsealed_v1_folder(root, config_file):
     )
     assert result.exit_code == 2
     assert "not sealed" in result.output
+
+
+@pytest.fixture
+def hashed(monkeypatch):
+    """Counts how often each file's SHA-256 is computed by the serendipity_format library."""
+    import serendipity_format.folder as sf_folder
+
+    counts: dict[str, int] = {}
+    real = sf_folder._sha256
+
+    def counting(path):
+        counts[path.name] = counts.get(path.name, 0) + 1
+        return real(path)
+
+    monkeypatch.setattr(sf_folder, "_sha256", counting)
+    return counts
+
+
+def test_plan_never_reads_the_whole_video(root, config_file, hashed):
+    make_v1(root / "ambient" / "rain-01")
+    hashed.clear()  # sealing hashed the files
+    assert run("plan", str(root), "--config", str(config_file)).exit_code == 0
+    assert hashed.get("video.mp4", 0) == 0
+
+
+def test_upload_reads_the_whole_video_exactly_once(root, config_file, fake, hashed):
+    make_v1(root / "ambient" / "rain-01")
+    hashed.clear()
+    result = run("upload", str(root), "--config", str(config_file), "--yes")
+    assert result.exit_code == 0, result.output
+    assert hashed["video.mp4"] == 1
+
+
+def test_same_size_change_is_caught_before_upload(root, config_file, fake):
+    folder = make_v1(root / "ambient" / "rain-01")
+    (folder / "video.mp4").write_bytes(b"placeholder VIDEO")  # same size, other bytes
+    plan = run("plan", str(root), "--config", str(config_file))
+    assert plan.exit_code == 0  # sizes match: planning cannot tell
+    result = run("upload", str(root), "--config", str(config_file), "--yes")
+    assert result.exit_code == 1
+    assert "changed after planning" in result.output
+    assert fake.kinds() == []
+
+
+def test_validate_checks_sha256_unless_quick(root, config_file):
+    folder = make_v1(root / "ambient" / "rain-01")
+    (folder / "video.mp4").write_bytes(b"placeholder VIDEO")
+    full = run("validate", str(root), "--config", str(config_file))
+    assert full.exit_code == 2
+    assert "SHA-256 differs" in full.output
+    assert run("validate", str(root), "--config", str(config_file), "--quick").exit_code == 0
+
+
+def test_retry_reupload_verifies_the_seal(root, config_file, fake):
+    folder = make_v1(root / "ambient" / "rain-01")
+    fake.fail_video = True
+    run("upload", str(root), "--config", str(config_file), "--yes")
+    (folder / "video.mp4").write_bytes(b"placeholder VIDEO")
+    result = run("retry", "--folder", str(folder), "--config", str(config_file), "--yes")
+    assert result.exit_code == 4
+    assert "changed after planning" in result.output
+    assert fake.kinds() == ["video"]
