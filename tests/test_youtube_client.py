@@ -99,3 +99,105 @@ def test_execute_retries_server_errors_but_not_quota() -> None:
     with pytest.raises(HttpError):
         execute_with_backoff(request, sleep=no_sleep)
     assert request.calls == 1
+
+
+class _Credentials:
+    """Stands in for google.oauth2.credentials.Credentials."""
+
+    def __init__(self, label: str, valid: bool = False, refresh_error: bool = False):
+        self.label = label
+        self.valid = valid
+        self.expired = not valid
+        self.refresh_token = "refresh"
+        self.refresh_error = refresh_error
+
+    def refresh(self, request) -> None:
+        if self.refresh_error:
+            from google.auth.exceptions import RefreshError
+
+            raise RefreshError("invalid_grant: Token has been expired or revoked.")
+        self.valid, self.expired = True, False
+
+    def to_json(self) -> str:
+        return f'{{"label": "{self.label}"}}'
+
+
+@pytest.fixture
+def oauth(tmp_path, monkeypatch):
+    """A fake Google OAuth stack: a saved token, a browser sign-in, and the API client."""
+    pytest.importorskip("google_auth_oauthlib")
+    import google.oauth2.credentials as creds_module
+    import google_auth_oauthlib.flow as flow_module
+    import googleapiclient.discovery as discovery
+
+    state = {"saved": None, "browser": 0}
+    token = tmp_path / "tokens" / "channel.json"
+    token.parent.mkdir()
+    token.write_text('{"label": "old"}')
+    secrets = tmp_path / "client_secret.json"
+    secrets.write_text("{}")
+
+    monkeypatch.setattr(
+        creds_module.Credentials,
+        "from_authorized_user_file",
+        classmethod(lambda cls, path, scopes: state["saved"]),
+    )
+
+    class Flow:
+        def run_local_server(self, port):
+            state["browser"] += 1
+            return _Credentials("new", valid=True)
+
+    monkeypatch.setattr(
+        flow_module.InstalledAppFlow,
+        "from_client_secrets_file",
+        classmethod(lambda cls, path, scopes: Flow()),
+    )
+    monkeypatch.setattr(discovery, "build", lambda *args, **kwargs: object())
+    return state, token, secrets
+
+
+def test_expired_sign_in_opens_the_browser_and_replaces_the_token(oauth):
+    from myvideo_uploader.youtube_client import RELOGIN_MESSAGE, YouTubeAdapter
+
+    state, token, secrets = oauth
+    state["saved"] = _Credentials("old", refresh_error=True)
+    messages: list[str] = []
+    YouTubeAdapter(secrets, token, notify=messages.append).authenticate()
+    assert state["browser"] == 1
+    assert messages == [RELOGIN_MESSAGE]
+    assert '"new"' in token.read_text()
+    assert token.stat().st_mode & 0o777 == 0o600
+
+
+def test_renewable_sign_in_does_not_open_the_browser(oauth):
+    from myvideo_uploader.youtube_client import YouTubeAdapter
+
+    state, token, secrets = oauth
+    state["saved"] = _Credentials("old")
+    messages: list[str] = []
+    YouTubeAdapter(secrets, token, notify=messages.append).authenticate()
+    assert state["browser"] == 0
+    assert messages == []
+
+
+def test_failed_browser_sign_in_keeps_the_old_token(oauth, monkeypatch):
+    import google_auth_oauthlib.flow as flow_module
+
+    from myvideo_uploader.youtube_client import YouTubeAdapter
+
+    state, token, secrets = oauth
+    state["saved"] = _Credentials("old", refresh_error=True)
+
+    class Abort:
+        def run_local_server(self, port):
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(
+        flow_module.InstalledAppFlow,
+        "from_client_secrets_file",
+        classmethod(lambda cls, path, scopes: Abort()),
+    )
+    with pytest.raises(KeyboardInterrupt):
+        YouTubeAdapter(secrets, token, notify=lambda m: None).authenticate()
+    assert token.read_text() == '{"label": "old"}'

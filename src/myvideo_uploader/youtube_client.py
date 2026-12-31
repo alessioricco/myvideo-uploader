@@ -3,6 +3,7 @@ from __future__ import annotations
 import http.client
 import socket
 import ssl
+import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -80,14 +81,28 @@ class YouTubeClient(Protocol):
     def insert_playlist(self, video_id: str, playlist_id: str) -> None: ...
 
 
+RELOGIN_MESSAGE = (
+    "The saved Google sign-in has expired or was revoked (while the OAuth app is in Testing, "
+    "Google ends it every 7 days). Opening the browser to sign in again: choose the same "
+    "account and channel."
+)
+
+
 class YouTubeAdapter:
-    def __init__(self, client_secrets_file: Path, token_file: Path):
+    def __init__(
+        self,
+        client_secrets_file: Path,
+        token_file: Path,
+        notify: Callable[[str], None] | None = None,
+    ):
         self.client_secrets_file = client_secrets_file
         self.token_file = token_file
         self._youtube = None
+        self._notify = notify or (lambda message: print(message, file=sys.stderr))
 
     def authenticate(self) -> None:
         try:
+            from google.auth.exceptions import RefreshError
             from google.auth.transport.requests import Request
             from google.oauth2.credentials import Credentials
             from google_auth_oauthlib.flow import InstalledAppFlow
@@ -101,11 +116,22 @@ class YouTubeAdapter:
         ]
         credentials = None
         if self.token_file.is_file():
-            credentials = Credentials.from_authorized_user_file(str(self.token_file), scopes)
+            try:
+                credentials = Credentials.from_authorized_user_file(str(self.token_file), scopes)
+            except ValueError:
+                credentials = None  # unreadable token file: sign in again
         if not credentials or not credentials.valid:
+            renewed = False
             if credentials and credentials.expired and credentials.refresh_token:
-                credentials.refresh(Request())
-            else:
+                try:
+                    credentials.refresh(Request())
+                    renewed = True
+                except RefreshError:
+                    # The refresh token itself was ended (7-day Testing limit, revoked access,
+                    # changed password). The old token file is replaced only after the new
+                    # sign-in succeeds; the channel check afterwards refuses a wrong channel.
+                    self._notify(RELOGIN_MESSAGE)
+            if not renewed:
                 if not self.client_secrets_file.is_file():
                     raise RuntimeError(
                         f"YouTube client secrets file not found: {self.client_secrets_file}"

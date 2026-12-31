@@ -42,10 +42,12 @@ app. The Google Cloud Console layout changes from time to time, but the steps ar
 
 Things to know about this setup:
 
-- **Login expires after 7 days while the consent screen is in "Testing".** When that happens, the
-  next live command fails with exit code 3. Delete `.myvideo-uploader/token.json` and run the
-  command again to log in. Switching the consent screen to "In production" avoids this. For
-  personal use Google may show an "unverified app" warning that you can click through.
+- **Login expires after 7 days while the consent screen is in "Testing".** For a tool only you
+  use, staying in Testing is fine: when the saved login has expired, the next `upload` or
+  `retry` says so, opens the browser to sign in again, and carries on. Choose the same account
+  and channel; a wrong channel is still refused. Switching the consent screen to "In production"
+  avoids the weekly login, but Google then asks for a verified domain with a home page and a
+  privacy policy.
 - **Your Google Cloud project needs the YouTube API Services audit.** Google locks videos uploaded
   through a project that has not passed its API compliance audit to private, and a scheduled
   `publishAt` will not make them public. Videos uploaded before the audit passed may stay locked;
@@ -369,7 +371,8 @@ it manually in YouTube Studio after checking it doesn't already exist.
 
 - `client secrets file not found`: check `client_secrets_file` in the config. It is resolved
   relative to the config file.
-- Token expired or revoked: delete `.myvideo-uploader/token.json` and run the command again.
+- Token expired or revoked: the tool opens the browser to sign in again by itself. If the
+  token file is damaged or the login keeps failing, delete the token file and run again.
 
 ---
 

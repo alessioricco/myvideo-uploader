@@ -272,7 +272,11 @@ def plan(
 def _make_client(app_config: AppConfig) -> YouTubeClient:
     from .youtube_client import YouTubeAdapter
 
-    return YouTubeAdapter(app_config.youtube.client_secrets_file, app_config.youtube.token_file)
+    return YouTubeAdapter(
+        app_config.youtube.client_secrets_file,
+        app_config.youtube.token_file,
+        notify=lambda message: typer.echo(message, err=True),
+    )
 
 
 def _authenticate_or_exit(client: YouTubeClient, app_config: AppConfig) -> ChannelInfo:

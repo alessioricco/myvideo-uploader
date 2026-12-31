@@ -123,6 +123,13 @@ This is a local operator tool. It discovers content, validates it, plans metadat
 - Thumbnail uploads retry dropped connections; playlist inserts retry only 429/5xx, because
   re-sending an insert after a lost reply could add the video twice.
 
+## Login
+
+- The OAuth app stays in Testing (the owner's choice: a personal tool), so Google ends the
+  login every 7 days. When refreshing fails with `RefreshError`, the adapter says so and opens
+  the browser sign-in; the old token file is replaced only after a successful sign-in, and the
+  expected-channel check still runs afterwards.
+
 ## Naming
 
 - The app is named MyVideo Uploader (`myvideo-uploader`, package `myvideo_uploader`). YouTube's
