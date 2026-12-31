@@ -127,12 +127,14 @@ myvideo-uploader forget --folder content/science/black-holes --yes    # allow re
 myvideo-uploader mark-uploaded --folder content/science/quantum --video-id VIDEO_ID  # uploaded by hand
 ```
 
-With several channels configured under `[channels.NAME]`, choose one per run; each channel has its
-own login, playlists and duplicate history (see `doc/operator-guide.md` §1.4):
+With several channels configured under `[channels.NAME]`, each has its own login, playlists and
+duplicate history. Choose the channel per run, or per folder tree with a `channel.md` file
+(`channel: @handle` and `playlist: ID or link`, both optional) read from `[content] root` down;
+see `doc/operator-guide.md` §1.4 and §1.5:
 
 ```bash
 myvideo-uploader plan content/alien --channel serendipity
-myvideo-uploader upload content/alien --channel serendipity --yes
+myvideo-uploader upload content --yes        # each folder to the channel its channel.md names
 ```
 
 Scheduling uses timezone-aware ISO 8601 timestamps:

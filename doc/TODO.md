@@ -14,7 +14,7 @@
 - [x] SQLite state and recovery.
 - [x] Test coverage for critical local and safety paths.
 - [x] README and configuration documentation.
-- [x] Read serendipity-format v1 folders (library pinned at v1.0.0); legacy layout deprecated.
+- [x] Read serendipity-format v1 folders (library pinned at v1.1.0); legacy layout deprecated.
 - [x] `mark-uploaded`: record videos uploaded by hand so they are not uploaded again.
 - [x] Hash big v1 videos once per upload; plan and discover check seals by size only.
 - [x] Renew an expired Google login automatically (browser sign-in instead of exit code 3).
@@ -64,8 +64,8 @@ Not started; order is not a priority ranking.
 - [x] Upload subtitle files as YouTube captions (v1 `captions/`, on by default,
   `[youtube] upload_captions = false` turns it off; asks for the `youtube.force-ssl` scope only in
   a run that has captions). Not yet tried live.
-- [ ] Choose channel and playlist per folder tree from `channel.md` files (`channel: @handle`,
-  `playlist: ID or link`, nearest file wins); waits for serendipity-format to define the file.
+- [x] Choose channel and playlist per folder tree from `channel.md` files (`channel: @handle`,
+  `playlist: ID or link`, nearest file wins), read from `[content] root`; library v1.1.0.
 - [x] Upload the vertical video as a Short (v1 `kind: "short"`, thumbnail optional).
 - [x] Try one real private upload with a serendipity-format v1 folder: a 26 GB, 2-hour ambient
   video uploaded privately with its thumbnail and upload record (2026-12-31). `forget` and the

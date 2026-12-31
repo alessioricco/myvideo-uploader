@@ -90,9 +90,10 @@ def runs(config_file: Path) -> list[sqlite3.Row]:
 
 
 def test_channel_is_required_when_profiles_exist(content_folder, config_file, fake):
+    # Without channel.md files choosing one, every folder needs --channel.
     result = run("upload", str(content_folder), "--config", str(config_file), "--yes")
-    assert result.exit_code == 3
-    assert "--channel" in result.output
+    assert result.exit_code == 2
+    assert "no channel: pass --channel" in result.output
     assert fake.calls == []
 
 

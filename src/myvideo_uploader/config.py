@@ -19,6 +19,13 @@ class StateConfig(BaseModel):
         return self.uploads_dir or self.database_path.parent / "uploads"
 
 
+class ContentConfig(BaseModel):
+    # The fixed top folder of the content. channel.md files are read from here down to each
+    # folder; it must not change between runs, or uploading one folder would miss the files
+    # above it. Unset: channel.md files are not read.
+    root: Path | None = None
+
+
 class YouTubeConfig(BaseModel):
     client_secrets_file: Path = Path("client_secret.json")
     token_file: Path = Path(".myvideo-uploader/token.json")
@@ -95,6 +102,7 @@ CHANNEL_NAME = re.compile(r"^[A-Za-z0-9_-]+$")
 
 class AppConfig(BaseModel):
     state: StateConfig = Field(default_factory=StateConfig)
+    content: ContentConfig = Field(default_factory=ContentConfig)
     youtube: YouTubeConfig = Field(default_factory=YouTubeConfig)
     playlists: dict[str, str] = Field(default_factory=dict)
     llm: LLMConfig = Field(default_factory=LLMConfig)
@@ -111,6 +119,14 @@ class AppConfig(BaseModel):
         if bad:
             raise ValueError("channel names may use letters, digits, - and _: " + ", ".join(bad))
         return value
+
+    def channel_for_handle(self, handle: str) -> str | None:
+        """The profile whose handle is this one (case-insensitive, '@' optional), or None."""
+        wanted = handle.strip().lstrip("@").lower()
+        for name, profile in self.channels.items():
+            if profile.handle.strip().lstrip("@").lower() == wanted:
+                return name
+        return None
 
     def for_channel(self, name: str | None) -> AppConfig:
         """The configuration as seen by one channel profile.
@@ -169,6 +185,8 @@ def load_config(explicit_path: str | Path | None = None) -> AppConfig:
     config.state.database_path = _resolve(base, config.state.database_path)
     if config.state.uploads_dir is not None:
         config.state.uploads_dir = _resolve(base, config.state.uploads_dir)
+    if config.content.root is not None:
+        config.content.root = _resolve(base, config.content.root.expanduser())
     config.youtube.client_secrets_file = _resolve(base, config.youtube.client_secrets_file)
     config.youtube.token_file = _resolve(base, config.youtube.token_file)
     for profile in config.channels.values():

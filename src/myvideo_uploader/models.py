@@ -109,3 +109,5 @@ class UploadPlan(BaseModel):
     publish_at: datetime | None
     privacy_status: str = "private"
     provenance: MetadataProvenance | None = None
+    channel: str | None = None  # channel profile name, when profiles are configured
+    route: str | None = None  # which channel.md chose the channel or playlist

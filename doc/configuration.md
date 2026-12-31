@@ -2,6 +2,14 @@
 
 Copy `myvideo-uploader.example.toml` to `myvideo-uploader.toml`. Relative paths resolve from the configuration file.
 
+## Content root and channel.md
+
+`[content] root` is the fixed top folder of your content. `channel.md` files (one line
+`channel: @handle`, one line `playlist: ID or link`, both optional) are read from there down to
+each folder, also when you upload one folder; a deeper file wins. A handle must match the
+`handle` of a `[channels.NAME]` profile. Without `root`, `channel.md` files are ignored. See
+`doc/operator-guide.md` §1.5.
+
 ## State and upload records
 
 `[state] database_path` is the SQLite state database (default

@@ -108,7 +108,8 @@ A folder whose `metadata.json` declares a `format_version` is a serendipity-form
 - Take all metadata from `metadata.json`; send `final_description` as the description. Do not call an LLM, shorten, or rewrite producer text, and never override `made_for_kids` or `contains_synthetic_media` with configuration. Report values that break this tool's limits as errors.
 - Never read `youtube.txt` or anything under `source/`, and never discover subfolders of a v1 folder as content.
 - v1 has no `publish_at` or privacy field: scheduling comes from `--publish-at`, and uploads stay private.
-- Playlist: `playlist_id`, then the mapping of `category`, then the path-based category.
+- Playlist: `playlist_id`, then the nearest `channel.md` playlist, then the channel's mapping of `category`, then the path-based category.
+- `channel.md` (serendipity-format SPEC 7) is read through the library from the fixed `[content] root` down, never from the path given for one run. Its channel (a handle) must match a configured profile, else the folder is an error; a bad file blocks every folder below it. `--channel` fills in where no file names a channel; folders that a file sends to another channel are skipped, never uploaded there. One run may serve several channels, one run record and login check per channel.
 - Captions in `captions/` are uploaded (unless `[youtube] upload_captions = false`) as normal (not draft) tracks named after the file's language tag, after the thumbnail. The tool asks for the extra `youtube.force-ssl` OAuth scope only in a run that has captions to send. Each track's state is stored; `retry` sends only the missing ones, and a track whose upload did not confirm needs `--allow-uncertain-retry`, since re-sending could add it twice.
 
 ### Legacy folders (deprecated)
