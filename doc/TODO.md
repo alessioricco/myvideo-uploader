@@ -63,9 +63,11 @@ Not started; order is not a priority ranking.
   `final_description`).
 - [x] Upload subtitle files as YouTube captions (v1 `captions/`, on by default,
   `[youtube] upload_captions = false` turns it off; asks for the `youtube.force-ssl` scope only in
-  a run that has captions). Not yet tried live.
+  a run that has captions). Tried live 2026-12-31: a video and a Short, English tracks.
 - [x] Choose channel and playlist per folder tree from `channel.md` files (`channel: @handle`,
   `playlist: ID or link`, nearest file wins), read from `[content] root`; library v1.1.0.
+  Tried live 2026-12-31: a top-level `channel.md` chose the channel without `--channel`.
+- [x] Discard a sign-in made with the wrong channel, and name the channel to pick.
 - [x] Upload the vertical video as a Short (v1 `kind: "short"`, thumbnail optional).
 - [x] Try one real private upload with a serendipity-format v1 folder: a 26 GB, 2-hour ambient
   video uploaded privately with its thumbnail and upload record (2026-12-31). `forget` and the
