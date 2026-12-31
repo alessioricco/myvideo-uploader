@@ -64,6 +64,8 @@ Not started; order is not a priority ranking.
 - [x] Upload subtitle files as YouTube captions (v1 `captions/`, on by default,
   `[youtube] upload_captions = false` turns it off; asks for the `youtube.force-ssl` scope only in
   a run that has captions). Not yet tried live.
+- [ ] Choose channel and playlist per folder tree from `channel.md` files (`channel: @handle`,
+  `playlist: ID or link`, nearest file wins); waits for serendipity-format to define the file.
 - [x] Upload the vertical video as a Short (v1 `kind: "short"`, thumbnail optional).
 - [x] Try one real private upload with a serendipity-format v1 folder: a 26 GB, 2-hour ambient
   video uploaded privately with its thumbnail and upload record (2026-12-31). `forget` and the
