@@ -46,12 +46,13 @@ Things to know about this setup:
   next live command fails with exit code 3. Delete `.myvideo-uploader/token.json` and run the
   command again to log in. Switching the consent screen to "In production" avoids this. For
   personal use Google may show an "unverified app" warning that you can click through.
-- **Videos from an unaudited API project stay private.** Google locks videos uploaded through
-  projects that have not passed its API compliance audit to private. A scheduled `publishAt` will
-  not make them public. Until your project passes the audit, schedule or publish videos by hand in
-  YouTube Studio.
-- **Daily quota is small.** Uploading a video uses a large share of the default daily API quota,
-  so expect only a handful of uploads per day. Check **APIs & Services → Quotas** for your limit.
+- **Your Google Cloud project needs the YouTube API Services audit.** Google locks videos uploaded
+  through a project that has not passed its API compliance audit to private, and a scheduled
+  `publishAt` will not make them public. Videos uploaded before the audit passed may stay locked;
+  check them in YouTube Studio. Once it has passed, scheduling works as described below.
+- **Daily quota.** After the audit, an upload costs 1 quota unit and a project may make up to 100
+  upload requests a day. Setting a thumbnail and adding to a playlist still use the general daily
+  quota. Check **APIs & Services → Quotas** for your project's limits.
 - **Custom thumbnails require a verified channel** (phone verification in YouTube). Without it the
   thumbnail step fails; the video is still uploaded and you can `retry` after verifying.
 
@@ -272,8 +273,8 @@ myvideo-uploader upload content/science --publish-at 2026-12-20T17:00:00Z --inte
   that time has passed, `validate` shows a warning and `plan`/`upload` refuse the folder until
   you change it (folders already uploaded are skipped as usual, so old dates do no harm there).
 - Without `--publish-at`, videos stay private until you publish them yourself.
-- Remember the audit restriction in section 1.2: without an audited API project, scheduled videos
-  remain private.
+- Scheduling needs an API project that passed the YouTube API Services audit (section 1.2);
+  without it, scheduled videos remain private.
 
 ---
 

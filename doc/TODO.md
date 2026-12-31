@@ -59,7 +59,7 @@ Not started; order is not a priority ranking.
 - [x] Turn generator-JSON chapters into description timestamps (v1 `chapters`, via
   `final_description`).
 - [ ] Upload subtitle files as YouTube captions (v1 `captions/`; needs the `youtube.force-ssl`
-  scope, so after the API audit, behind a config flag).
+  scope, behind a config flag; the audit has passed, the owner will schedule it later).
 - [x] Upload the vertical video as a Short (v1 `kind: "short"`, thumbnail optional).
 - [ ] Try one real private upload with a serendipity-format v1 folder; so far v1 reading, the upload
   records and `forget` are tested only with a fake YouTube connection.
@@ -69,5 +69,5 @@ Not started; order is not a priority ranking.
 - [ ] Resolve `uncertain` uploads automatically by looking the video up on the channel.
 - [ ] Check processing status after upload and report failed or rejected processing.
 - [ ] Create playlists by name when no playlist ID is configured.
-- [ ] YouTube API Services audit: videos uploaded through an unaudited API project are locked
-  private, so scheduled publication cannot take effect until the project passes the audit.
+- [x] YouTube API Services audit passed: uploads are no longer locked private, so scheduled
+  publication takes effect. Uploads now cost 1 quota unit, up to 100 a day.
