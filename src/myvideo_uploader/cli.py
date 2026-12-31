@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
 
@@ -8,10 +9,11 @@ import typer
 
 from .config import AppConfig, ConfigError, load_config
 from .discovery import discover
-from .models import ContentFolder, ValidationIssue
+from .models import ContentFolder, UploadPlan, ValidationIssue
 from .playlists import resolve_playlist
 from .progress import UploadProgress
 from .records import mark_forgotten, write_record
+from .routing import Routing, route_folders, route_of
 from .state import StateStore
 from .validation import validate_folders
 from .workflow import (
@@ -132,6 +134,11 @@ def validate(
         app_config = _config_or_exit(config)
         folders = discover(path, category)
         result = validate_folders(folders, app_config, checksums=not quick)
+        # A bad channel.md, or one naming an unconfigured channel, blocks its folders.
+        routing = route_folders(folders, app_config, require_channel=False)
+        if routing.issues:
+            result.issues.extend(routing.issues)
+            result.valid = False
     except (ConfigError, ValueError) as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(code=2) from exc
@@ -165,18 +172,41 @@ def _channel_config_or_exit(app_config: AppConfig, channel: str | None) -> AppCo
         raise typer.Exit(code=3) from exc
 
 
+@dataclass
+class _Group:
+    """The folders of one run that go to one channel profile (None: no profiles)."""
+
+    config: AppConfig
+    folders: list[ContentFolder]
+    fingerprints: dict[str, str]
+    prior: dict[str, dict]
+
+    @property
+    def new_folders(self) -> list[ContentFolder]:
+        return [folder for folder in self.folders if str(folder.folder) not in self.prior]
+
+
+def _check_channel_name(app_config: AppConfig, channel: str | None) -> None:
+    if channel is not None:
+        _channel_config_or_exit(app_config, channel)
+
+
 def _prepare(
     path: str,
     category: str | None,
     app_config: AppConfig,
     skip_invalid: bool,
-) -> tuple[list[ContentFolder], list[ValidationIssue], dict[str, str], dict[str, dict]]:
-    """Local-only preparation: discover, validate, fingerprint, and check prior uploads.
+    channel: str | None = None,
+) -> tuple[list[_Group], list[ValidationIssue], Routing]:
+    """Local-only preparation: discover, validate, route each folder to its channel (channel.md,
+    else --channel), fingerprint, and check prior uploads per channel.
 
-    Returns the issues that keep folders out: errors, and v1 folders not sealed yet
-    (level "skipped"), which are left out without failing the run."""
+    Returns the issues that keep folders out: errors, v1 folders not sealed yet and folders
+    for another channel (level "skipped"), which are left out without failing the run."""
     folders = discover(path, category)
     valid, blocking = split_valid(folders, app_config)
+    routing = route_folders(valid, app_config, channel)
+    blocking = [*blocking, *routing.issues]
     errors = only_errors(blocking)
     if errors and not skip_invalid:
         raise ValueError(
@@ -184,18 +214,57 @@ def _prepare(
             + " (fix these, or pass --skip-invalid to process only the valid folders)"
         )
     store = StateStore.open_existing(app_config.state.database_path)
-    fingerprints, prior = find_already_uploaded(valid, store, app_config.active_channel)
-    return valid, blocking, fingerprints, prior
+    groups = []
+    for name, members in routing.groups.items():
+        group_config = app_config.for_channel(name)
+        fingerprints, prior = find_already_uploaded(members, store, group_config.active_channel)
+        groups.append(_Group(group_config, members, fingerprints, prior))
+    return groups, blocking, routing
+
+
+def _all_prior(groups: list[_Group]) -> dict[str, dict]:
+    return {key: value for group in groups for key, value in group.prior.items()}
 
 
 def _report_skips(blocking: list[ValidationIssue], prior: dict[str, dict]) -> None:
     for issue in blocking:
-        if issue.level == "skipped":
+        if issue.code == "other_channel":
+            typer.echo(f"skipped (other channel): {issue.folder}: {issue.message}")
+        elif issue.level == "skipped":
             typer.echo(f"skipped (not ready): {issue.folder}: {issue.message}")
         else:
             typer.echo(f"skipped (invalid): {issue.folder}: {issue.message}", err=True)
     for folder, existing in prior.items():
         typer.echo(f"skipped (duplicate): {folder}: {describe_prior(existing)}")
+
+
+def _build_group_plans(
+    groups: list[_Group],
+    routing: Routing,
+    publish_at: str | None,
+    interval_hours: float | None,
+    generate_llm: bool,
+) -> list[tuple[_Group, list[UploadPlan]]]:
+    if publish_at and len([group for group in groups if group.new_folders]) > 1:
+        raise ValueError(
+            "--publish-at with folders for several channels: schedule one channel at a time "
+            "with --channel"
+        )
+    planned = []
+    for group in groups:
+        plans = build_plans(
+            group.new_folders,
+            group.config,
+            publish_at=publish_at,
+            interval_hours=interval_hours,
+            generate_llm=generate_llm,
+        )
+        for item in plans:
+            item.channel = group.config.active_channel
+            route = routing.routes.get(item.folder)
+            item.route = route.describe() if route else None
+        planned.append((group, plans))
+    return planned
 
 
 @app.command("plan")
@@ -205,7 +274,10 @@ def plan(
     category: Annotated[str | None, typer.Option("--category", help="Explicit category")] = None,
     channel: Annotated[
         str | None,
-        typer.Option("--channel", help="Channel profile name, as configured under channels"),
+        typer.Option(
+            "--channel",
+            help="Channel profile name, as configured under channels; channel.md files win",
+        ),
     ] = None,
     publish_at: Annotated[
         str | None,
@@ -231,22 +303,21 @@ def plan(
 
     Folders already uploaded (per local state) are excluded from the plan and schedule."""
     app_config = _config_or_exit(config)
-    app_config = _channel_config_or_exit(app_config, channel)
+    _check_channel_name(app_config, channel)
     try:
-        valid, blocking, _, prior = _prepare(path, category, app_config, skip_invalid)
+        groups, blocking, routing = _prepare(path, category, app_config, skip_invalid, channel)
         errors = only_errors(blocking)
-        to_plan = [folder for folder in valid if str(folder.folder) not in prior]
-        plans = build_plans(
-            to_plan,
-            app_config,
-            publish_at=publish_at,
-            interval_hours=interval_hours,
-            generate_llm=False,
-        )
+        planned = _build_group_plans(groups, routing, publish_at, interval_hours, False)
+    except ConfigError as exc:
+        typer.echo(f"Configuration error: {exc}", err=True)
+        raise typer.Exit(code=3) from exc
     except (ValueError, RuntimeError) as exc:
         typer.echo(f"Plan error: {exc}", err=True)
         raise typer.Exit(code=2) from exc
 
+    plans = [item for _, group_plans in planned for item in group_plans]
+    to_plan = [folder for group in groups for folder in group.new_folders]
+    prior = _all_prior(groups)
     payload = [item.model_dump(mode="json") for item in plans]
     folders_by_path = {str(folder.folder): folder for folder in to_plan}
     if json_output:
@@ -255,7 +326,12 @@ def plan(
                 {
                     "plans": payload,
                     "skipped_duplicates": {k: describe_prior(v) for k, v in prior.items()},
-                    "not_ready": _json_issues([i for i in blocking if i.level == "skipped"]),
+                    "not_ready": _json_issues(
+                        [i for i in blocking if i.level == "skipped" and i.code != "other_channel"]
+                    ),
+                    "other_channel": _json_issues(
+                        [i for i in blocking if i.code == "other_channel"]
+                    ),
                     "invalid": _json_issues(errors),
                 },
                 indent=2,
@@ -264,9 +340,11 @@ def plan(
     else:
         _report_skips(blocking, prior)
         for item in payload:
-            if app_config.active_channel:
-                typer.echo(f"channel: {app_config.active_channel}")
+            if item["channel"]:
+                typer.echo(f"channel: {item['channel']}")
             typer.echo(f"folder: {item['folder']}")
+            if item["route"]:
+                typer.echo(f"  chosen by: {item['route']}")
             if item["layout"] == "v1":
                 producer = (item["provenance"] or {}).get("producer") or "unknown producer"
                 typer.echo(f"  layout: serendipity-format v1 {item['kind']} ({producer})")
@@ -374,7 +452,10 @@ def upload(
     category: Annotated[str | None, typer.Option("--category", help="Explicit category")] = None,
     channel: Annotated[
         str | None,
-        typer.Option("--channel", help="Channel profile name, as configured under channels"),
+        typer.Option(
+            "--channel",
+            help="Channel profile name, as configured under channels; channel.md files win",
+        ),
     ] = None,
     publish_at: Annotated[
         str | None,
@@ -401,14 +482,16 @@ def upload(
 
     Folders already uploaded (same folder or identical content in local state) are skipped."""
     app_config = _config_or_exit(config)
-    app_config = _channel_config_or_exit(app_config, channel)
+    _check_channel_name(app_config, channel)
     try:
-        valid, blocking, fingerprints, prior = _prepare(path, category, app_config, skip_invalid)
+        groups, blocking, routing = _prepare(path, category, app_config, skip_invalid, channel)
+    except ConfigError as exc:
+        typer.echo(f"Configuration error: {exc}", err=True)
+        raise typer.Exit(code=3) from exc
     except (ValueError, RuntimeError) as exc:
         typer.echo(f"Upload validation error: {exc}", err=True)
         raise typer.Exit(code=2) from exc
     errors = only_errors(blocking)
-    to_upload = [folder for folder in valid if str(folder.folder) not in prior]
 
     if not dry_run and not yes:
         # Checked before planning so that no LLM call happens without confirmation.
@@ -416,22 +499,24 @@ def upload(
         raise typer.Exit(code=2)
 
     try:
-        plans = build_plans(
-            to_upload,
-            app_config,
-            publish_at=publish_at,
-            interval_hours=interval_hours,
+        planned = _build_group_plans(
+            groups,
+            routing,
+            publish_at,
+            interval_hours,
             generate_llm=False if dry_run else app_config.llm.enabled,
         )
     except (ValueError, RuntimeError) as exc:
         typer.echo(f"Upload planning error: {exc}", err=True)
         raise typer.Exit(code=2) from exc
 
-    _report_skips(blocking, prior)
+    _report_skips(blocking, _all_prior(groups))
+    plans = [item for _, group_plans in planned for item in group_plans]
     if dry_run:
         for item in plans:
             when = item.publish_at.isoformat() if item.publish_at else "not scheduled"
-            typer.echo(f"dry-run: {item.folder}: {item.metadata.title} (publish_at: {when})")
+            where = f" -> {item.channel}" if item.channel else ""
+            typer.echo(f"dry-run: {item.folder}{where}: {item.metadata.title} (publish_at: {when})")
         raise typer.Exit(code=2 if errors else 0)
 
     if not plans:
@@ -443,37 +528,53 @@ def upload(
         if publish_at or any(plan.publish_at for plan in plans)
         else "without scheduling"
     )
+    channels = sorted({plan.channel for plan in plans if plan.channel})
+    where = f" to channel(s) {', '.join(channels)}" if channels else ""
     typer.echo(
-        f"WARNING: This will privately upload {len(plans)} folder(s) {schedule_warning}. "
+        f"WARNING: This will privately upload {len(plans)} folder(s){where} {schedule_warning}. "
         "No video will be made public by this tool."
     )
 
-    client = _make_client(app_config, captions=any(plan.captions for plan in plans))
-    logged_in = _authenticate_or_exit(client, app_config)
-    store = StateStore(app_config.state.database_path)
-    run_id = store.create_run(
-        "upload", dry_run=False, channel_name=app_config.active_channel, channel_id=logged_in.id
-    )
-    typer.echo(f"run: {run_id}")
-    try:
-        outcomes = execute_uploads(
-            to_upload,
-            plans,
-            fingerprints,
-            store,
-            client,
-            run_id,
-            app_config.active_channel,
-            records_dir=app_config.state.records_dir,
+    outcomes: list[ItemOutcome] = []
+    for group, group_plans in planned:
+        if not group_plans:
+            continue
+        group_config = group.config
+        if group_config.active_channel:
+            typer.echo(f"channel: {group_config.active_channel}")
+        client = _make_client(group_config, captions=any(plan.captions for plan in group_plans))
+        try:
+            logged_in = _authenticate_or_exit(client, group_config)
+        except typer.Exit:
+            _print_outcomes(outcomes)  # what earlier channels already did
+            raise
+        store = StateStore(group_config.state.database_path)
+        run_id = store.create_run(
+            "upload",
+            dry_run=False,
+            channel_name=group_config.active_channel,
+            channel_id=logged_in.id,
         )
-    except RunInterrupted as exc:
-        _print_outcomes(exc.outcomes)
-        typer.echo(
-            f"Interrupted. Progress is saved; inspect with `status --run-id {run_id}` "
-            f"and resume with `retry --run-id {run_id}`.",
-            err=True,
-        )
-        raise typer.Exit(code=4) from exc
+        typer.echo(f"run: {run_id}")
+        try:
+            outcomes += execute_uploads(
+                group.new_folders,
+                group_plans,
+                group.fingerprints,
+                store,
+                client,
+                run_id,
+                group_config.active_channel,
+                records_dir=group_config.state.records_dir,
+            )
+        except RunInterrupted as exc:
+            _print_outcomes(outcomes + exc.outcomes)
+            typer.echo(
+                f"Interrupted. Progress is saved; inspect with `status --run-id {run_id}` "
+                f"and resume with `retry --run-id {run_id}`.",
+                err=True,
+            )
+            raise typer.Exit(code=4) from exc
     _print_outcomes(outcomes)
     typer.echo(f"Upload records: {app_config.state.records_dir}")
     raise typer.Exit(code=_exit_code(outcomes, invalid=bool(errors)))
@@ -701,7 +802,10 @@ def mark_uploaded(
     config: Annotated[str | None, typer.Option("--config", help="Configuration file")] = None,
     channel: Annotated[
         str | None,
-        typer.Option("--channel", help="Channel profile name, as configured under channels"),
+        typer.Option(
+            "--channel",
+            help="Channel profile name, as configured under channels; channel.md files win",
+        ),
     ] = None,
 ) -> None:
     """Record a folder you uploaded by hand, so plan and upload skip it from now on.
@@ -709,12 +813,16 @@ def mark_uploaded(
     Local only: never contacts YouTube and does not check that the video exists. `forget`
     undoes it."""
     app_config = _config_or_exit(config)
-    app_config = _channel_config_or_exit(app_config, channel)
+    _check_channel_name(app_config, channel)
     try:
         parsed = parse_video_id(video_id)
         found = discover(folder)
         if len(found) != 1 or found[0].folder != Path(folder).expanduser().resolve():
             raise ValueError(f"{folder}: not a single content folder")
+        routed = route_of(found[0].folder, app_config).channel
+        if channel and routed and routed != channel:
+            raise ValueError(f"{folder}: channel.md sends it to channel {routed}, not {channel}")
+        app_config = _channel_config_or_exit(app_config, channel or routed)
         store = StateStore(app_config.state.database_path)
         _, item_id = record_manual_upload(found[0], parsed, store, app_config.active_channel)
     except ValueError as exc:

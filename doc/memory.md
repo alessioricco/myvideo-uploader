@@ -73,9 +73,15 @@ This is a local operator tool. It discovers content, validates it, plans metadat
   before any state is written or file uploaded.
 - Channel profiles (`[channels.NAME]`): `AppConfig.for_channel(name)` returns the effective
   config (token file, expected handle, the profile's own playlists only, category). With any
-  profile configured, `--channel` is required. Runs store `channel_name` and `channel_id`
+  profile configured, each folder needs a channel from `channel.md` or `--channel`. Runs store `channel_name` and `channel_id`
   (schema v3); dedup is per channel (runs without a channel match every channel); `retry` uses
   the original run's channel and refuses a login whose channel ID differs.
+- `channel.md` (serendipity-format SPEC 7, library >= 1.1.0) is resolved by `routing.py` from the
+  fixed `[content] root` down (never the run's path, so one folder still sees the files above
+  it). Handle -> profile by `AppConfig.channel_for_handle`; unknown handle or a bad file =
+  `invalid_channel_file` error. Precedence for the playlist: folder's own `playlist_id`, then
+  `channel.md`, then the profile's category mapping. A run groups folders by channel and makes
+  one run record and login check per channel; `--publish-at` is refused across channels.
 - Tests run from an empty working directory (autouse fixture), so a developer's local config or
   state is never read.
 - Live runs and the adapter are in `workflow.execute_uploads` / `execute_retry`; the CLI injects

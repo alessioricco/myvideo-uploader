@@ -3,6 +3,11 @@ database_path = ".myvideo-uploader/state.sqlite3"
 # Readable Markdown record of each upload; default: "uploads" next to the database.
 # uploads_dir = ".myvideo-uploader/uploads"
 
+[content]
+# Fixed top folder of the content. channel.md files ("channel: @handle", "playlist: ID or
+# link") are read from here down to each folder. Unset: channel.md files are ignored.
+# root = "~/Videos/content"
+
 [youtube]
 client_secrets_file = "client_secret.json"
 token_file = ".myvideo-uploader/token.json"

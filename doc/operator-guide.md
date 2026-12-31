@@ -109,7 +109,10 @@ handle = "@SecondChannel"
 category_id = "10"           # optional, overrides [youtube] category_id
 ```
 
-Then pass `--channel NAME` to `plan` and `upload`:
+Then say which channel each folder goes to, in one of two ways:
+
+- **`channel.md` files** (see below): no option needed, and one run can serve several channels.
+- **`--channel NAME`** on `plan` and `upload`, for folders that no `channel.md` sends anywhere:
 
 ```bash
 myvideo-uploader upload content/alien --channel serendipity --yes
@@ -120,12 +123,45 @@ myvideo-uploader upload content/alien --channel serendipity --yes
   `.myvideo-uploader/tokens/NAME.json`, so each channel logs in once.
 - Every live run prints the channel it is logged into and stops (exit 3) if it is not the
   channel's `handle`. To fix a wrong pick, delete that channel's token file and run again.
-- Once `[channels]` exists, `plan` and `upload` require `--channel`, so a run never guesses.
+- Once `[channels]` exists, a folder with neither a `channel.md` channel nor `--channel` is
+  refused, so a run never guesses.
 - Each channel uses only its own playlists; the global `[playlists]` table is ignored.
 - Duplicate protection is per channel: a folder already on one channel is skipped there, but can
   still be uploaded to another.
 - `retry` goes back to the channel of the original run by itself, and refuses if the login is a
   different channel, even one with the same handle.
+
+### 1.5 channel.md: channel and playlist by folder
+
+Set the fixed top folder of your content once:
+
+```toml
+[content]
+root = "~/Videos/content"
+```
+
+Then put a `channel.md` in any folder above the videos, only where you want something else
+than the defaults. It applies to that folder and every folder below it; a deeper file wins,
+line by line. Both lines are optional:
+
+```
+channel: @SecondChannel
+playlist: https://www.youtube.com/playlist?list=PL...
+```
+
+- The channel is a handle, and must be the `handle` of one of your `[channels]`.
+- The playlist is an ID or a playlist link. A file that names a different channel than the one
+  above it does not inherit the playlist from above: a playlist belongs to one channel.
+- A video's own `playlist_id` in `metadata.json` still wins; where neither says, the channel's
+  `[channels.NAME.playlists]` mapping applies.
+- A wrong line stops every folder below it (`invalid_channel_file`); nothing is guessed.
+- `channel.md` goes in a folder that holds video folders, never inside a video folder.
+- Without `--channel`, one run uploads to every channel it finds, one channel at a time, each
+  with its own login check. With `--channel NAME`, folders that `channel.md` sends to another
+  channel are skipped and listed. `--publish-at` needs a single channel per run.
+- `plan` shows, for each folder, the channel and which `channel.md` chose it.
+- Files are read from `[content] root` down, also when you upload one single folder. Without
+  `[content] root`, `channel.md` files are ignored.
 
 ---
 
@@ -406,7 +442,7 @@ If you upload a video by hand in YouTube Studio, tell the tool, or it will uploa
 again:
 
 ```bash
-myvideo-uploader mark-uploaded --folder PATH --video-id VIDEO_ID --channel NAME
+myvideo-uploader mark-uploaded --folder PATH --video-id VIDEO_ID [--channel NAME]
 ```
 
 The video ID is the part after `youtu.be/` (a full link works too).

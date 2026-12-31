@@ -15,7 +15,7 @@ Only `upload --yes` and `retry --yes` contact YouTube. Everything else is local.
 |---|---|---|
 | `--config PATH` | all | Configuration file. Default: `myvideo-uploader.toml` in the current folder. |
 | `--category NAME` | discover, validate, plan, upload | Category to use when it cannot be read from the folder path. |
-| `--channel NAME` | plan, upload, retry, forget, mark-uploaded | Channel profile from `[channels.NAME]`. Required for plan and upload when channels are configured. |
+| `--channel NAME` | plan, upload, retry, forget, mark-uploaded | Channel profile from `[channels.NAME]`. With channels configured, needed for folders that no `channel.md` sends to a channel; folders that `channel.md` sends elsewhere are skipped. |
 | `--json` | discover, validate, plan, status | Machine-readable output. |
 | `-h`, `--help` | all | Show the command's options and exit. |
 
@@ -145,8 +145,8 @@ and `upload` skip it from now on, also when the same files are copied to another
 
 - `--video-id` takes the ID (`dQw4w9WgXcQ`) or a link to the video: `youtu.be/…`,
   `watch?v=…`, `/shorts/…` or a YouTube Studio link.
-- `--channel NAME` is required when channels are configured: a folder counts as uploaded only
-  for that channel.
+- With channels configured, the channel comes from `channel.md` or `--channel NAME` (they must
+  agree): a folder counts as uploaded only for that channel.
 - Local only: it never contacts YouTube and does not check that the video exists.
 - It writes an upload record marked "by hand". A v1 folder must be sealed.
 - If the folder is already recorded for that channel, it refuses; `forget` removes the record
