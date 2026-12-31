@@ -32,6 +32,9 @@ class YouTubeConfig(BaseModel):
     category_id: str = "22"
     # Optional per-folder-category override, e.g. science = "28".
     category_ids: dict[str, str] = Field(default_factory=dict)
+    # Upload a v1 folder's captions/ files as caption tracks. Needs one more YouTube permission,
+    # so turning it on asks each channel to sign in again once.
+    upload_captions: bool = False
 
     @field_validator("category_id")
     @classmethod

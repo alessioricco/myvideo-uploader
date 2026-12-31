@@ -15,6 +15,9 @@ contains_synthetic_media = false
 # expected_channel = "@YourChannel"
 # YouTube video category for every upload (22 = People & Blogs).
 category_id = "22"
+# Upload v1 captions/<language>.vtt|srt as caption tracks. Turning this on asks each channel
+# to sign in again once, for one more YouTube permission.
+upload_captions = false
 
 # Optional: YouTube category per content category folder.
 [youtube.category_ids]

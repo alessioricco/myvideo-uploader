@@ -7,7 +7,7 @@ from collections.abc import Iterable
 from hashlib import sha256
 from pathlib import Path
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 NOW_SQL = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
 
 # Schema version -> statements that upgrade from the previous version.
@@ -19,6 +19,8 @@ MIGRATIONS: dict[int, list[str]] = {
         "ALTER TABLE runs ADD COLUMN channel_name TEXT",
         "ALTER TABLE runs ADD COLUMN channel_id TEXT",
     ],
+    # 4: caption tracks, as JSON {language: {"file", "state", "caption_id"}}.
+    4: ["ALTER TABLE content_items ADD COLUMN captions_json TEXT"],
 }
 
 
@@ -179,6 +181,7 @@ class StateStore:
             "youtube_video_id",
             "thumbnail_state",
             "playlist_state",
+            "captions_json",
             "error_class",
             "safe_error",
             "failed_at",

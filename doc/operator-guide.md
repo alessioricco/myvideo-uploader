@@ -57,6 +57,8 @@ Things to know about this setup:
   quota. Check **APIs & Services → Quotas** for your project's limits.
 - **Custom thumbnails require a verified channel** (phone verification in YouTube). Without it the
   thumbnail step fails; the video is still uploaded and you can `retry` after verifying.
+- **Captions** are uploaded only with `[youtube] upload_captions = true`. The first live run after
+  turning it on opens the browser to sign in again (once per channel): allow the new permission.
 
 ### 1.3 Configure
 
@@ -140,7 +142,8 @@ compares file sizes only, so it stays fast with long videos; `validate` and the 
 read every file to compare its SHA-256.
 
 The playlist comes from `playlist_id` in `metadata.json`, else from its `category`, else from
-the folder path as below. Schedule with `--publish-at`. Check a folder by hand with
+the folder path as below. Files in `captions/` (`en.vtt`, `pt-BR.srt`, …) become caption
+tracks when `upload_captions` is on. Schedule with `--publish-at`. Check a folder by hand with
 `python -m serendipity_format validate FOLDER`.
 
 ### Legacy folders (deprecated)
@@ -324,17 +327,20 @@ myvideo-uploader retry --run-id RUN_ID --dry-run
 myvideo-uploader retry --folder content/science/black-holes --dry-run
 ```
 
-### Thumbnail or playlist failed (`partial`)
+### Thumbnail, captions or playlist failed (`partial`)
 
 The video is already on YouTube, and `retry` never uploads it again. It only redoes the missing
-step:
+step, and of the captions only the tracks that failed:
 
 ```bash
 myvideo-uploader retry --folder content/science/black-holes --yes
 ```
 
 Common causes: unverified channel (thumbnail), wrong playlist ID or a playlist owned by another
-account (playlist).
+account (playlist), a malformed caption file (captions). If a caption upload lost its
+connection, the track may already be there: `status` shows it as `uncertain`. Check the
+video's Subtitles page in YouTube Studio; if the track is missing, retry with
+`--allow-uncertain-retry`.
 
 ### Upload rejected (`failed`)
 

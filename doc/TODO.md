@@ -61,8 +61,8 @@ Not started; order is not a priority ranking.
   two MP4s, TXTs and JSONs; handle the missing thumbnail).
 - [x] Turn generator-JSON chapters into description timestamps (v1 `chapters`, via
   `final_description`).
-- [ ] Upload subtitle files as YouTube captions (v1 `captions/`; needs the `youtube.force-ssl`
-  scope, behind a config flag; the audit has passed, the owner will schedule it later).
+- [x] Upload subtitle files as YouTube captions (v1 `captions/`, behind `[youtube]
+  upload_captions`; asks for the `youtube.force-ssl` scope only when on). Not yet tried live.
 - [x] Upload the vertical video as a Short (v1 `kind: "short"`, thumbnail optional).
 - [x] Try one real private upload with a serendipity-format v1 folder: a 26 GB, 2-hour ambient
   video uploaded privately with its thumbnail and upload record (2026-12-31). `forget` and the

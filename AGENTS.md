@@ -109,7 +109,7 @@ A folder whose `metadata.json` declares a `format_version` is a serendipity-form
 - Never read `youtube.txt` or anything under `source/`, and never discover subfolders of a v1 folder as content.
 - v1 has no `publish_at` or privacy field: scheduling comes from `--publish-at`, and uploads stay private.
 - Playlist: `playlist_id`, then the mapping of `category`, then the path-based category.
-- Captions in `captions/` are not uploaded until the owner approves the extra OAuth scope.
+- Captions in `captions/` are uploaded only when `[youtube] upload_captions` is on, as normal (not draft) tracks named after the file's language tag, after the thumbnail. Only then does the tool ask for the extra `youtube.force-ssl` OAuth scope. Each track's state is stored; `retry` sends only the missing ones, and a track whose upload did not confirm needs `--allow-uncertain-retry`, since re-sending could add it twice.
 
 ### Legacy folders (deprecated)
 

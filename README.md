@@ -57,7 +57,7 @@ content/
       thumbnail.jpg        (optional for a Short)
       metadata.json        the only metadata source
       youtube.txt          generated copy for people; never read
-      captions/            optional; not uploaded yet
+      captions/            optional <language>.vtt|srt; uploaded when upload_captions is on
       source/              producer's own files; never read
       ready.json           the seal, written last
 ```
