@@ -21,12 +21,12 @@ ID that is not assignable. The ID is stored with each item, so `retry` reuses th
 
 ## Captions
 
-`[youtube] upload_captions = true` uploads each file in a v1 folder's `captions/`
-(`<language>.vtt` or `<language>.srt`, for example `en.vtt`, `pt-BR.srt`) as a caption track for
-that language, after the thumbnail. It is off by default. The YouTube API accepts captions only
-with the `youtube.force-ssl` permission, so the first live run after turning it on opens the
-browser once per channel to sign in again; with it off, the tool never asks for that permission.
-`plan` lists the caption files either way.
+Each file in a v1 folder's `captions/` (`<language>.vtt` or `<language>.srt`, for example
+`en.vtt`, `pt-BR.srt`) is uploaded as a caption track for that language, after the thumbnail.
+A folder without captions has no caption step. `[youtube] upload_captions = false` turns this
+off. The YouTube API accepts captions only with the `youtube.force-ssl` permission, which the
+tool asks for only in a run that has captions to send: the first such run opens the browser
+once per channel to sign in again. `plan` lists the caption files either way.
 
 Set provider API keys in environment variables. Never place OAuth credentials or API keys in content JSON or source folders.
 

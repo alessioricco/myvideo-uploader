@@ -120,9 +120,9 @@ This is a local operator tool. It discovers content, validates it, plans metadat
   `uncertain`.
 - An `uncertain` item whose stored schedule has passed cannot be retried or re-uploaded without
   manual database intervention.
-- Captions in v1 folders upload only with `[youtube] upload_captions = true`, the only case in
-  which the `youtube.force-ssl` scope is requested; a stored token without it triggers one new
-  browser sign-in. Tracks are stored per language in `captions_json` (schema 4). A caption
+- Captions in v1 folders upload by default (`[youtube] upload_captions`, default true). The
+  `youtube.force-ssl` scope is requested only by a run with caption tracks to send; a stored
+  token without it then triggers one new browser sign-in. Tracks are stored per language in `captions_json` (schema 4). A caption
   insert is not idempotent: only 429/5xx are retried, and a dropped connection marks the track
   `uncertain`, retried only with `--allow-uncertain-retry`. Track name is empty, so the player
   shows the language alone.

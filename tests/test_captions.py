@@ -29,6 +29,7 @@ class CaptionClient(FakeClient):
     def __init__(self) -> None:
         super().__init__()
         self.caption_failures: dict[str, list[Exception]] = {}
+        self.permission_asked: list[bool] = []  # per run: was the captions permission asked
 
     def upload_caption(self, video_id, language, caption_file):
         self.calls.append(("caption", video_id, language, caption_file.name))
@@ -46,7 +47,12 @@ def root(tmp_path: Path) -> Path:
 @pytest.fixture
 def fake(monkeypatch: pytest.MonkeyPatch) -> CaptionClient:
     client = CaptionClient()
-    monkeypatch.setattr(cli, "_make_client", lambda config: client)
+
+    def make(config, captions=False):
+        client.permission_asked.append(captions)
+        return client
+
+    monkeypatch.setattr(cli, "_make_client", make)
     return client
 
 
@@ -89,6 +95,16 @@ def test_plan_lists_captions_but_leaves_them_out_while_off(root, tmp_path):
     assert json.loads(planned.output)["plans"][0]["captions"] == {}
 
 
+def test_captions_are_on_by_default(root, tmp_path, fake):
+    make_captioned(root / "ambient" / "rain-01")
+    path = tmp_path / "default.toml"
+    path.write_text('[state]\ndatabase_path = "state/state.sqlite3"\n', encoding="utf-8")
+    result = run("upload", str(root), "--config", str(path), "--yes")
+    assert result.exit_code == 0, result.output
+    assert fake.kinds().count("caption") == 2
+    assert fake.permission_asked == [True]
+
+
 def test_upload_sends_each_caption_after_the_thumbnail(root, config_on, fake):
     make_captioned(root / "ambient" / "rain-01")
     shown = run("plan", str(root), "--config", str(config_on))
@@ -115,6 +131,7 @@ def test_upload_without_captions_folder_has_no_caption_stage(root, config_on, fa
     assert result.exit_code == 0, result.output
     assert "caption" not in fake.kinds()
     assert items(config_on)[0]["captions_json"] is None
+    assert fake.permission_asked == [False]  # no new sign-in for a run without captions
 
 
 def test_refused_caption_is_retried_alone(root, config_on, fake):

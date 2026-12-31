@@ -304,7 +304,8 @@ def _plan_captions_text(item: dict, folders_by_path: dict[str, ContentFolder]) -
     return "none"
 
 
-def _make_client(app_config: AppConfig) -> YouTubeClient:
+def _make_client(app_config: AppConfig, captions: bool = False) -> YouTubeClient:
+    """`captions`: this run will upload caption tracks, so ask for that permission too."""
     from .youtube_client import YouTubeAdapter
 
     return YouTubeAdapter(
@@ -312,7 +313,7 @@ def _make_client(app_config: AppConfig) -> YouTubeClient:
         app_config.youtube.token_file,
         notify=lambda message: typer.echo(message, err=True),
         progress=UploadProgress(),
-        captions=app_config.youtube.upload_captions,
+        captions=captions,
     )
 
 
@@ -447,7 +448,7 @@ def upload(
         "No video will be made public by this tool."
     )
 
-    client = _make_client(app_config)
+    client = _make_client(app_config, captions=any(plan.captions for plan in plans))
     logged_in = _authenticate_or_exit(client, app_config)
     store = StateStore(app_config.state.database_path)
     run_id = store.create_run(
@@ -606,7 +607,11 @@ def retry(
         typer.echo("Live retry refused: pass --yes to confirm.", err=True)
         raise typer.Exit(code=2)
 
-    client = _make_client(app_config)
+    client = _make_client(
+        app_config,
+        captions=app_config.youtube.upload_captions
+        and any(captions_to_send(load_captions(item), True) for item in pending),
+    )
     logged_in = _authenticate_or_exit(client, app_config)
     if recorded_ids and logged_in.id not in recorded_ids:
         typer.echo(

@@ -57,8 +57,9 @@ Things to know about this setup:
   quota. Check **APIs & Services → Quotas** for your project's limits.
 - **Custom thumbnails require a verified channel** (phone verification in YouTube). Without it the
   thumbnail step fails; the video is still uploaded and you can `retry` after verifying.
-- **Captions** are uploaded only with `[youtube] upload_captions = true`. The first live run after
-  turning it on opens the browser to sign in again (once per channel): allow the new permission.
+- **Captions**: the first live run that has caption files opens the browser to sign in again
+  (once per channel): allow the new permission. `[youtube] upload_captions = false` turns
+  captions off.
 
 ### 1.3 Configure
 
@@ -143,7 +144,7 @@ read every file to compare its SHA-256.
 
 The playlist comes from `playlist_id` in `metadata.json`, else from its `category`, else from
 the folder path as below. Files in `captions/` (`en.vtt`, `pt-BR.srt`, …) become caption
-tracks when `upload_captions` is on. Schedule with `--publish-at`. Check a folder by hand with
+tracks. Schedule with `--publish-at`. Check a folder by hand with
 `python -m serendipity_format validate FOLDER`.
 
 ### Legacy folders (deprecated)
