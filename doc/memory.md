@@ -108,13 +108,18 @@ This is a local operator tool. It discovers content, validates it, plans metadat
 
 - YouTube publication requires a sufficiently future timestamp and account-specific eligibility.
 - Offline metadata is deterministic; provider metadata is optional.
-- Videos uploaded through an unaudited Google API project stay private regardless of `publishAt`.
+- Videos uploaded through a Google API project that has not passed the YouTube API Services audit
+  stay private regardless of `publishAt`. This project's API client has passed it; videos
+  uploaded before that may remain locked.
+- Upload quota: 1 unit per upload, up to 100 upload requests a day; thumbnails and playlist
+  inserts still use the general daily quota.
 - Transport errors (connection drops) are not retried inside the adapter; they mark the item
   `uncertain`.
 - An `uncertain` item whose stored schedule has passed cannot be retried or re-uploaded without
   manual database intervention.
-- Captions in v1 folders are not uploaded: `captions.insert` needs the `youtube.force-ssl`
-  scope, which would change the consent screen during the API audit. Add it after the audit.
+- Captions in v1 folders are not uploaded yet: `captions.insert` needs the `youtube.force-ssl`
+  scope, which changes the consent screen. The audit that blocked it has passed; it waits for the
+  owner's go-ahead, behind a config flag.
 - Thumbnail uploads retry dropped connections; playlist inserts retry only 429/5xx, because
   re-sending an insert after a lost reply could add the video twice.
 
