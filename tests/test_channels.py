@@ -126,11 +126,16 @@ def test_profile_without_playlists_inserts_none(content_folder, config_file, fak
 
 
 def test_wrong_login_for_profile_is_refused(content_folder, config_file, fake):
+    token = config_file.parent / "state" / "tokens" / "serendipity.json"
+    token.parent.mkdir(parents=True)
+    token.write_text("{}")
     fake.logged_in = OTHER
     args = ("upload", str(content_folder), "--config", str(config_file), "--yes")
     result = run(*args, "--channel", "serendipity")
     assert result.exit_code == 3
     assert fake.calls == []
+    assert not token.exists()  # the wrong sign-in is thrown away
+    assert "pick @SerendipityHere" in result.output
 
 
 def test_duplicates_are_per_channel(content_folder, config_file, fake):
