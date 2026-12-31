@@ -10,6 +10,7 @@ from .config import AppConfig, ConfigError, load_config
 from .discovery import discover
 from .models import ContentFolder, ValidationIssue
 from .playlists import resolve_playlist
+from .progress import UploadProgress
 from .records import mark_forgotten, write_record
 from .state import StateStore
 from .validation import validate_folders
@@ -289,6 +290,7 @@ def _make_client(app_config: AppConfig) -> YouTubeClient:
         app_config.youtube.client_secrets_file,
         app_config.youtube.token_file,
         notify=lambda message: typer.echo(message, err=True),
+        progress=UploadProgress(),
     )
 
 

@@ -94,10 +94,13 @@ class YouTubeAdapter:
         client_secrets_file: Path,
         token_file: Path,
         notify: Callable[[str], None] | None = None,
+        progress: Callable[[int, int], None] | None = None,
     ):
+        """`progress(sent_bytes, total_bytes)` is called as the video upload advances."""
         self.client_secrets_file = client_secrets_file
         self.token_file = token_file
         self._youtube = None
+        self._progress = progress
         self._notify = notify or (lambda message: print(message, file=sys.stderr))
 
     def authenticate(self) -> None:
@@ -211,7 +214,18 @@ class YouTubeAdapter:
             )
         )
         try:
-            response = resumable_upload(request)
+            total = mp4.stat().st_size
+            report = None
+            if self._progress is not None:
+                progress = self._progress
+                progress(0, total)
+
+                def report(sent: int) -> None:
+                    progress(sent, total)
+
+            response = resumable_upload(request, on_progress=report)
+            if self._progress is not None:
+                self._progress(total, total)
         except Exception as exc:
             status_code = getattr(getattr(exc, "resp", None), "status", None)
             if isinstance(status_code, int) and 400 <= status_code < 500 and status_code != 429:
@@ -272,6 +286,7 @@ def resumable_upload(
     request: Any,
     max_retries: int = MAX_RETRIES,
     sleep: Callable[[float], None] = time.sleep,
+    on_progress: Callable[[int], None] | None = None,
 ) -> Any:
     """Send a resumable upload chunk by chunk.
 
@@ -284,7 +299,7 @@ def resumable_upload(
     response = None
     while response is None:
         try:
-            _, response = request.next_chunk()
+            status, response = request.next_chunk()
         except Exception as exc:
             code = _status_code(exc)
             retryable = code in RETRYABLE_STATUS if code is not None else isinstance(exc, transport)
@@ -296,6 +311,9 @@ def resumable_upload(
             sleep(min(2 ** (failures - 1), MAX_DELAY))
             continue
         failures = 0
+        sent = getattr(status, "resumable_progress", None)
+        if on_progress is not None and isinstance(sent, int):
+            on_progress(sent)
     return response
 
 
