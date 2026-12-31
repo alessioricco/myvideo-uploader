@@ -31,11 +31,22 @@ legacy), category, and whether it is valid. Exit code 2 if any folder is invalid
 ## validate
 
 ```bash
-myvideo-uploader validate PATH [--config PATH] [--category NAME] [--json]
+myvideo-uploader validate PATH [--config PATH] [--category NAME] [--quick] [--json]
 ```
 
 Runs every local check and prints each issue as `error`, `warning`, or `skipped` (a v1 folder
 without `ready.json` yet). Exit code 2 if any folder has an error.
+
+For serendipity-format folders it verifies the SHA-256 of every file against `ready.json`,
+which reads each whole video (a 30 GB video takes a while). `--quick` compares file sizes only.
+
+How each command checks a v1 seal:
+
+| Command | Check |
+|---|---|
+| `discover`, `plan`, `upload --dry-run` | file sizes only (fast) |
+| `validate` | full SHA-256, or sizes with `--quick` |
+| `upload --yes`, `retry --yes` (re-upload) | sizes while planning, then full SHA-256 once, right before each video is sent |
 
 ## plan
 

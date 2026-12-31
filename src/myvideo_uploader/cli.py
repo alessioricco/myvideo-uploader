@@ -113,12 +113,22 @@ def validate(
     config: Annotated[str | None, typer.Option("--config", help="Configuration file")] = None,
     category: Annotated[str | None, typer.Option("--category", help="Explicit category")] = None,
     json_output: Annotated[bool, typer.Option("--json", help="JSON output")] = False,
+    quick: Annotated[
+        bool,
+        typer.Option(
+            "--quick", help="Check serendipity-format seals by file size only, not SHA-256"
+        ),
+    ] = False,
 ) -> None:
-    """Run local discovery and validation only."""
+    """Run local discovery and validation only.
+
+    Verifies the full SHA-256 of sealed serendipity-format folders, which reads every video;
+    `discover` and `plan` check sizes only, and `upload` verifies SHA-256 right before each
+    video is sent."""
     try:
         app_config = _config_or_exit(config)
         folders = discover(path, category)
-        result = validate_folders(folders, app_config)
+        result = validate_folders(folders, app_config, checksums=not quick)
     except (ConfigError, ValueError) as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(code=2) from exc

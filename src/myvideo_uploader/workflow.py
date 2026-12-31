@@ -598,6 +598,10 @@ def _retry_item(
 
     if not video_id:
         assert content is not None
+        if content.layout == "v1":
+            changed = changed_since_planning(content.folder)
+            if changed:
+                return ItemOutcome(folder_path, "blocked", None, changed)
         metadata = GeneratedMetadata.model_validate(json.loads(item["metadata_json"]))
         video_id, failure = _upload_video_stage(
             store,

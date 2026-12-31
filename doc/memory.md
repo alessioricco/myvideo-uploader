@@ -10,8 +10,9 @@ This is a local operator tool. It discovers content, validates it, plans metadat
   `ready.json`), validated by the pinned `serendipity_format` library. A folder whose
   `metadata.json` is broken or has a `ready.json` is still v1 (an invalid one), never legacy.
   Discovery never descends into a v1 folder (`source/`, `captions/`).
-- v1 rules to preserve: never upload an unsealed folder; re-verify the seal right before
-  upload; never read `youtube.txt` or `source/`; send `final_description` as the description;
+- v1 rules to preserve: never upload an unsealed folder; re-verify the seal (full SHA-256)
+  right before upload, including a retry that re-uploads; elsewhere check seals by size only,
+  because hashing a 30 GB video takes minutes; never read `youtube.txt` or `source/`; send `final_description` as the description;
   never rewrite producer text or override `made_for_kids` / `contains_synthetic_media` with
   configuration; v1 has no `publish_at` (use `--publish-at`). Unsealed folders are reported as
   skipped and do not fail the run. Playlist: `playlist_id`, then `category` mapping, then the

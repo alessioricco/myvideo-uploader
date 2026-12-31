@@ -18,10 +18,14 @@ LEGACY_WARNING = (
 
 
 def validate_v1_folder(
-    folder: ContentFolder, config: AppConfig | None = None, checksums: bool = True
+    folder: ContentFolder, config: AppConfig | None = None, checksums: bool = False
 ) -> list[ValidationIssue]:
     """A serendipity-format v1 folder, checked by the library. `not_ready` (no ready.json
-    yet: the producer is still writing or copying) is reported with level "skipped"."""
+    yet: the producer is still writing or copying) is reported with level "skipped".
+
+    With `checksums=False` the seal is checked by file sizes only: reading a 30 GB video
+    takes minutes. Uploads verify the full SHA-256 once, right before each video is sent
+    (`workflow.changed_since_planning`)."""
     location = str(folder.folder)
     issues: list[ValidationIssue] = []
     for issue in sf.validate(folder.folder, checksums=checksums):
@@ -61,10 +65,13 @@ def validate_v1_folder(
 
 
 def validate_folder(
-    folder: ContentFolder, config: AppConfig | None = None, now: datetime | None = None
+    folder: ContentFolder,
+    config: AppConfig | None = None,
+    now: datetime | None = None,
+    checksums: bool = False,
 ) -> list[ValidationIssue]:
     if folder.layout == "v1":
-        return validate_v1_folder(folder, config)
+        return validate_v1_folder(folder, config, checksums)
 
     issues: list[ValidationIssue] = []
     location = str(folder.folder)
@@ -202,10 +209,14 @@ def validate_folder(
 
 
 def validate_folders(
-    folders: list[ContentFolder], config: AppConfig | None = None, now: datetime | None = None
+    folders: list[ContentFolder],
+    config: AppConfig | None = None,
+    now: datetime | None = None,
+    checksums: bool = False,
 ) -> ValidationResult:
+    """Validate every folder. v1 seals are checked by size unless `checksums` is set."""
     all_issues: list[ValidationIssue] = []
     for folder in folders:
-        all_issues.extend(validate_folder(folder, config, now))
+        all_issues.extend(validate_folder(folder, config, now, checksums))
     has_error = any(issue.level == "error" for issue in all_issues)
     return ValidationResult(valid=not has_error, issues=all_issues, folders=folders)
