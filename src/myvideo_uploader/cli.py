@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Annotated
 
 import typer
@@ -9,7 +10,7 @@ from .config import AppConfig, ConfigError, load_config
 from .discovery import discover
 from .models import ContentFolder, ValidationIssue
 from .playlists import resolve_playlist
-from .records import mark_forgotten
+from .records import mark_forgotten, write_record
 from .state import StateStore
 from .validation import validate_folders
 from .workflow import (
@@ -22,6 +23,8 @@ from .workflow import (
     execute_uploads,
     find_already_uploaded,
     only_errors,
+    parse_video_id,
+    record_manual_upload,
     retry_blocker,
     split_valid,
 )
@@ -644,6 +647,41 @@ def forget(
     for item in found:
         mark_forgotten(app_config.state.records_dir, item)
     typer.echo(f"Removed {len(found)} record(s) for {folder}.")
+
+
+@app.command("mark-uploaded")
+def mark_uploaded(
+    folder: Annotated[str, typer.Option("--folder", help="Content folder uploaded by hand")],
+    video_id: Annotated[
+        str, typer.Option("--video-id", help="Its YouTube video ID, or a link to the video")
+    ],
+    config: Annotated[str | None, typer.Option("--config", help="Configuration file")] = None,
+    channel: Annotated[
+        str | None,
+        typer.Option("--channel", help="Channel profile name, as configured under channels"),
+    ] = None,
+) -> None:
+    """Record a folder you uploaded by hand, so plan and upload skip it from now on.
+
+    Local only: never contacts YouTube and does not check that the video exists. `forget`
+    undoes it."""
+    app_config = _config_or_exit(config)
+    app_config = _channel_config_or_exit(app_config, channel)
+    try:
+        parsed = parse_video_id(video_id)
+        found = discover(folder)
+        if len(found) != 1 or found[0].folder != Path(folder).expanduser().resolve():
+            raise ValueError(f"{folder}: not a single content folder")
+        store = StateStore(app_config.state.database_path)
+        _, item_id = record_manual_upload(found[0], parsed, store, app_config.active_channel)
+    except ValueError as exc:
+        typer.echo(f"Not recorded: {exc}", err=True)
+        raise typer.Exit(code=2) from exc
+    path = write_record(store, app_config.state.records_dir, item_id)
+    channel_text = f" on channel {app_config.active_channel}" if app_config.active_channel else ""
+    typer.echo(f"Recorded {found[0].folder} as video {parsed}{channel_text}.")
+    if path:
+        typer.echo(f"Upload record: {path}")
 
 
 def main() -> None:

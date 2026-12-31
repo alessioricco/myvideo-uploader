@@ -277,6 +277,7 @@ myvideo-uploader upload PATH [--config PATH] [--category NAME] [--publish-at DAT
 myvideo-uploader status [--config PATH] [--run-id ID] [--json]
 myvideo-uploader retry [--config PATH] (--run-id ID | --folder PATH) [--dry-run] [--yes]
 myvideo-uploader forget --folder PATH [--config PATH] [--channel NAME] [--yes]
+myvideo-uploader mark-uploaded --folder PATH --video-id ID [--config PATH] [--channel NAME]
 ```
 
 Every command accepts `-h` / `--help`. Keep `doc/commands.md` (the full option reference) in step with the CLI.
@@ -340,6 +341,11 @@ Command behavior:
 - Remove a folder's items, their events, and runs left empty from the local database, so the folder can be uploaded again.
 - Without `--yes`, only list what would be removed, including video IDs that remain on YouTube.
 - Never call YouTube, delete remote videos, or delete content files or upload records.
+
+### `mark-uploaded`
+
+- Record a folder uploaded outside this tool as completed with the given video ID, for one channel, so duplicate detection skips it.
+- Local only: never call YouTube. Refuse a folder already recorded for that channel; `forget` undoes it.
 
 ### Upload records
 

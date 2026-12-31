@@ -416,3 +416,37 @@ def test_retry_refuses_a_v1_folder_changed_after_the_run(root, config_file, fake
     assert changed.exit_code == 4
     assert "--allow-changed-content" in changed.output
     assert fake.kinds() == ["video"]
+
+
+def test_mark_uploaded_v1_folder_keeps_its_metadata_in_the_record(root, config_file, fake):
+    folder = make_v1(root / "ambient" / "rain-01")
+    result = run(
+        "mark-uploaded",
+        "--folder",
+        str(folder),
+        "--config",
+        str(config_file),
+        "--video-id",
+        "abcDEF12345",
+    )
+    assert result.exit_code == 0, result.output
+    record = next((config_file.parent / "state" / "uploads").glob("*.md")).read_text()
+    assert "# Upload record: Rain on a tin roof" in record
+    assert "2:00 Heavier rain" in record
+    plan = run("plan", str(root), "--config", str(config_file))
+    assert "skipped (duplicate)" in plan.output
+
+
+def test_mark_uploaded_refuses_an_unsealed_v1_folder(root, config_file):
+    folder = make_v1(root / "ambient" / "rain-01", seal=False)
+    result = run(
+        "mark-uploaded",
+        "--folder",
+        str(folder),
+        "--config",
+        str(config_file),
+        "--video-id",
+        "abcDEF12345",
+    )
+    assert result.exit_code == 2
+    assert "not sealed" in result.output
