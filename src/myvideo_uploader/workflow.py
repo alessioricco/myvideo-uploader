@@ -25,6 +25,34 @@ DONE_STATUSES = {"completed", "skipped", "dry_run"}
 UNCERTAIN_STATUSES = {"uploading", "uncertain"}
 # "skipped": YouTube refused an optional (Short) thumbnail; "not_required": there is none.
 THUMBNAIL_DONE = {"uploaded", "skipped", "not_required"}
+# A caption track whose upload did not confirm may exist on YouTube: retried only with
+# --allow-uncertain-retry, as a second copy of the track would appear.
+CAPTION_UNCERTAIN = "uncertain"
+
+
+def caption_language(path: str | Path) -> str:
+    """captions/pt-BR.srt -> "pt-BR"."""
+    return Path(path).stem
+
+
+def plan_captions(folder: ContentFolder, config: AppConfig) -> dict[str, str]:
+    """The caption files to upload, by language; none while uploading captions is off."""
+    if not config.youtube.upload_captions:
+        return {}
+    return {caption_language(path): str(path) for path in folder.captions}
+
+
+def load_captions(item: dict) -> dict[str, dict]:
+    return json.loads(item["captions_json"]) if item.get("captions_json") else {}
+
+
+def captions_to_send(tracks: dict[str, dict], allow_uncertain: bool) -> list[str]:
+    """Languages still to upload: never an uploaded one, an uncertain one only if allowed."""
+    return [
+        language
+        for language, track in tracks.items()
+        if track["state"] != "uploaded" and (track["state"] != CAPTION_UNCERTAIN or allow_uncertain)
+    ]
 
 
 @dataclass
@@ -184,6 +212,7 @@ def _v1_plan(folder: ContentFolder, config: AppConfig, publish_at: datetime | No
         kind=folder.v1_metadata.kind,
         mp4=str(folder.mp4[0]),
         thumbnail=str(folder.thumbnails[0]) if folder.thumbnails else None,
+        captions=plan_captions(folder, config),
         metadata=metadata,
         publish_at=publish_at,
         privacy_status="private",
@@ -258,9 +287,16 @@ def _finish_stages(
     thumbnail: Path | None,
     playlist_id: str | None,
     thumbnail_optional: bool = False,
+    captions: dict[str, Path] | None = None,
+    tracks: dict[str, dict] | None = None,
+    captions_held: list[str] | None = None,
 ) -> ItemOutcome:
-    """Run the thumbnail and playlist stages independently. `thumbnail=None` or
+    """Run the thumbnail, caption and playlist stages independently. `thumbnail=None` or
     `playlist_id=None` means that stage is already done or not required.
+
+    `tracks` is the stored state of every caption track by language; the ones in `captions`
+    (language -> file) are uploaded now. `captions_held` explains tracks held back (uncertain,
+    or captions turned off), which keep the item from completing.
 
     With `thumbnail_optional` (a Short), a refused thumbnail is a warning, not a failure."""
     errors: list[str] = []
@@ -288,6 +324,36 @@ def _finish_stages(
             store.update_item(item_id, "thumbnail_uploaded", thumbnail_state="uploaded")
             store.add_event(run_id, item_id, "thumbnail", "success")
 
+    captions_failed = bool(captions_held)
+    errors.extend(captions_held or [])
+    tracks = dict(tracks or {})
+    for language, path in (captions or {}).items():
+        track = dict(tracks.get(language) or {"file": path.name})
+        try:
+            track["caption_id"] = client.upload_caption(video_id, language, path)
+        except Exception as exc:
+            # An HTTP reply means YouTube refused it; anything else may have added the track.
+            track["state"] = "failed" if _http_status(exc) is not None else CAPTION_UNCERTAIN
+            captions_failed = True
+            errors.append(f"captions {language}: {exc}")
+            tracks[language] = track
+            store.update_item(
+                item_id,
+                "captions_pending",
+                captions_json=json.dumps(tracks, sort_keys=True),
+                error_class=type(exc).__name__,
+                safe_error=str(exc),
+                failed_at=_now(),
+            )
+            store.add_event(run_id, item_id, f"captions:{language}", track["state"], str(exc))
+        else:
+            track["state"] = "uploaded"
+            tracks[language] = track
+            store.update_item(
+                item_id, "captions_pending", captions_json=json.dumps(tracks, sort_keys=True)
+            )
+            store.add_event(run_id, item_id, f"captions:{language}", "success")
+
     playlist_failed = False
     if playlist_id:
         try:
@@ -297,7 +363,7 @@ def _finish_stages(
             errors.append(f"playlist: {exc}")
             store.update_item(
                 item_id,
-                "thumbnail_pending" if thumbnail_failed else "playlist_pending",
+                "playlist_pending",
                 playlist_state="failed",
                 error_class=type(exc).__name__,
                 safe_error=str(exc),
@@ -305,17 +371,25 @@ def _finish_stages(
             )
             store.add_event(run_id, item_id, "playlist", "failed", str(exc))
         else:
-            store.update_item(
-                item_id,
-                "thumbnail_pending" if thumbnail_failed else "playlist_inserted",
-                playlist_state="inserted",
-            )
+            store.update_item(item_id, "playlist_inserted", playlist_state="inserted")
             store.add_event(run_id, item_id, "playlist", "success")
 
-    if thumbnail_failed or playlist_failed:
+    if thumbnail_failed or captions_failed or playlist_failed:
+        # The status names the first stage still to do.
+        if thumbnail_failed:
+            store.update_item(item_id, "thumbnail_pending")
+        elif captions_failed:
+            store.update_item(item_id, "captions_pending")
+        else:
+            store.update_item(item_id, "playlist_pending")
         return ItemOutcome(folder, "partial", video_id, "; ".join(errors))
     store.update_item(item_id, "completed")
     return ItemOutcome(folder, "completed", video_id)
+
+
+def _http_status(exc: BaseException) -> int | None:
+    code = getattr(getattr(exc, "resp", None), "status", None)
+    return code if isinstance(code, int) else None
 
 
 def execute_uploads(
@@ -380,6 +454,15 @@ def execute_uploads(
                     "validated",
                     playlist_state="pending" if plan.playlist_id else "not_required",
                     thumbnail_state="pending" if plan.thumbnail else "not_required",
+                    captions_json=json.dumps(
+                        {
+                            language: {"file": Path(path).name, "state": "pending"}
+                            for language, path in plan.captions.items()
+                        },
+                        sort_keys=True,
+                    )
+                    if plan.captions
+                    else None,
                 )
                 changed = changed_since_planning(key) if plan.layout == "v1" else None
                 if changed:
@@ -411,6 +494,8 @@ def execute_uploads(
                         Path(plan.thumbnail) if plan.thumbnail else None,
                         plan.playlist_id,
                         thumbnail_optional=plan.kind == "short",
+                        captions={lang: Path(path) for lang, path in plan.captions.items()},
+                        tracks=load_captions(store.get_item(item_id) or {}),
                     )
                 )
             finally:
@@ -576,8 +661,27 @@ def _retry_item(
         return ItemOutcome(folder_path, "blocked", video_id, blocker)
 
     needs_thumbnail = item["thumbnail_state"] not in THUMBNAIL_DONE
+    tracks = load_captions(item)
+    if not video_id:
+        # A new video has none of the old tracks.
+        tracks = {
+            lang: {"file": track["file"], "state": "pending"} for lang, track in tracks.items()
+        }
+    to_send = captions_to_send(tracks, allow_uncertain)
+    held: list[str] = []
+    uncertain = [lang for lang, t in tracks.items() if t["state"] == CAPTION_UNCERTAIN]
+    if uncertain and not allow_uncertain:
+        held.append(
+            f"captions {', '.join(uncertain)}: upload did not confirm; check YouTube Studio, "
+            "then retry with --allow-uncertain-retry if the track is missing"
+        )
+    if to_send and not config.youtube.upload_captions:
+        held.append(
+            f"captions {', '.join(to_send)}: not uploaded, [youtube] upload_captions is off"
+        )
+        to_send = []
     content: ContentFolder | None = None
-    if not video_id or needs_thumbnail:
+    if not video_id or needs_thumbnail or to_send:
         try:
             found = discover(folder_path, item["category"])
         except ValueError as exc:
@@ -617,6 +721,8 @@ def _retry_item(
             return failure
         assert video_id is not None
         needs_thumbnail = True
+        if tracks:
+            store.update_item(item_id, "uploaded", captions_json=json.dumps(tracks, sort_keys=True))
 
     playlist_needed = bool(item["playlist_id"]) and item["playlist_state"] != "inserted"
     is_short = bool(content and content.v1_metadata and content.v1_metadata.kind == "short")
@@ -630,4 +736,9 @@ def _retry_item(
         content.thumbnails[0] if (needs_thumbnail and content and content.thumbnails) else None,
         item["playlist_id"] if playlist_needed else None,
         thumbnail_optional=is_short,
+        captions={lang: content.folder / "captions" / tracks[lang]["file"] for lang in to_send}
+        if content
+        else None,
+        tracks=tracks,
+        captions_held=held,
     )

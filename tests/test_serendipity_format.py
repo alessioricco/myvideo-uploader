@@ -121,7 +121,7 @@ class FakeClient:
 @pytest.fixture
 def fake(monkeypatch: pytest.MonkeyPatch) -> FakeClient:
     client = FakeClient()
-    monkeypatch.setattr(cli, "_make_client", lambda config: client)
+    monkeypatch.setattr(cli, "_make_client", lambda config, captions=False: client)
     return client
 
 

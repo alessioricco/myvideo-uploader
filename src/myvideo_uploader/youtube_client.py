@@ -80,6 +80,20 @@ class YouTubeClient(Protocol):
 
     def insert_playlist(self, video_id: str, playlist_id: str) -> None: ...
 
+    def upload_caption(self, video_id: str, language: str, caption_file: Path) -> str: ...
+
+
+UPLOAD_SCOPES = [
+    "https://www.googleapis.com/auth/youtube.upload",
+    "https://www.googleapis.com/auth/youtube",
+]
+# captions.insert accepts only this scope (or youtubepartner), not the two above.
+CAPTIONS_SCOPE = "https://www.googleapis.com/auth/youtube.force-ssl"
+
+NEW_SCOPE_MESSAGE = (
+    "Uploading captions needs one more YouTube permission. Opening the browser to sign in "
+    "again: choose the same account and channel, and allow the new permission."
+)
 
 RELOGIN_MESSAGE = (
     "The saved Google sign-in has expired or was revoked (while the OAuth app is in Testing, "
@@ -95,10 +109,13 @@ class YouTubeAdapter:
         token_file: Path,
         notify: Callable[[str], None] | None = None,
         progress: Callable[[int, int], None] | None = None,
+        captions: bool = False,
     ):
-        """`progress(sent_bytes, total_bytes)` is called as the video upload advances."""
+        """`progress(sent_bytes, total_bytes)` is called as the video upload advances.
+        `captions` asks for the extra permission that uploading caption tracks needs."""
         self.client_secrets_file = client_secrets_file
         self.token_file = token_file
+        self.scopes = [*UPLOAD_SCOPES, *([CAPTIONS_SCOPE] if captions else [])]
         self._youtube = None
         self._progress = progress
         self._notify = notify or (lambda message: print(message, file=sys.stderr))
@@ -113,16 +130,17 @@ class YouTubeAdapter:
         except ImportError as exc:
             raise RuntimeError("YouTube OAuth dependencies are not installed") from exc
 
-        scopes = [
-            "https://www.googleapis.com/auth/youtube.upload",
-            "https://www.googleapis.com/auth/youtube",
-        ]
+        scopes = self.scopes
         credentials = None
         if self.token_file.is_file():
             try:
-                credentials = Credentials.from_authorized_user_file(str(self.token_file), scopes)
+                # Read the scopes the token was granted with, so a missing one is noticed.
+                credentials = Credentials.from_authorized_user_file(str(self.token_file))
             except ValueError:
                 credentials = None  # unreadable token file: sign in again
+            if credentials is not None and not credentials.has_scopes(scopes):
+                self._notify(NEW_SCOPE_MESSAGE)
+                credentials = None
         if not credentials or not credentials.valid:
             renewed = False
             if credentials and credentials.expired and credentials.refresh_token:
@@ -270,6 +288,33 @@ class YouTubeAdapter:
             )
         )
         execute_with_backoff(request)
+
+    def upload_caption(self, video_id: str, language: str, caption_file: Path) -> str:
+        """Add one caption track (not a draft) and return its ID. Re-sending after a dropped
+        connection could add the track twice, so only HTTP 429/5xx replies are retried."""
+        try:
+            from googleapiclient.http import MediaFileUpload
+        except ImportError as exc:
+            raise RuntimeError("YouTube API dependencies are not installed") from exc
+        request = (
+            self._service()
+            .captions()
+            .insert(
+                part="snippet",
+                body={
+                    "snippet": {
+                        "videoId": video_id,
+                        "language": language,
+                        "name": "",  # the player then shows just the language
+                        "isDraft": False,
+                    }
+                },
+                media_body=MediaFileUpload(str(caption_file), mimetype="application/octet-stream"),
+            )
+        )
+        response = execute_with_backoff(request)
+        caption_id = response.get("id") if isinstance(response, dict) else None
+        return caption_id or ""
 
 
 def _status_code(exc: BaseException) -> int | None:

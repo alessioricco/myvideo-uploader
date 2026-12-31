@@ -46,7 +46,7 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> FakeClient:
     client = FakeClient()
     client.configs = []
 
-    def make(config):
+    def make(config, captions=False):
         client.configs.append(config)
         return client
 

@@ -68,6 +68,13 @@ def _cell(value: object) -> str:
     return str(value).replace("|", "\\|").replace("\n", " ")
 
 
+def _captions_cell(item: dict) -> str:
+    tracks = json.loads(item["captions_json"]) if item.get("captions_json") else {}
+    if not tracks:
+        return "none"
+    return ", ".join(f"{lang} ({track['state']})" for lang, track in sorted(tracks.items()))
+
+
 def render_record(item: dict, run: dict | None, events: list[dict]) -> str:
     metadata = json.loads(item["metadata_json"]) if item.get("metadata_json") else {}
     provenance = json.loads(item["provenance_json"]) if item.get("provenance_json") else {}
@@ -130,6 +137,7 @@ def render_record(item: dict, run: dict | None, events: list[dict]) -> str:
         ("Playlist", item.get("playlist_id") or "none"),
         ("Thumbnail", item.get("thumbnail_state")),
         ("Playlist insert", item.get("playlist_state")),
+        ("Captions", _captions_cell(item)),
         ("Made for kids", metadata.get("made_for_kids")),
         ("Contains synthetic media", metadata.get("contains_synthetic_media")),
         ("Language", metadata.get("language")),

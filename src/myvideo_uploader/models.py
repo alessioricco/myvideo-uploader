@@ -42,6 +42,7 @@ class ContentFolder(BaseModel):
     txt: list[Path] = Field(default_factory=list)
     thumbnails: list[Path] = Field(default_factory=list)
     json_files: list[Path] = Field(default_factory=list)
+    captions: list[Path] = Field(default_factory=list)  # v1 captions/<language>.vtt|srt
     category: str | None = None
     playlist_id: str | None = None
     override: OverrideMetadata | None = None
@@ -101,6 +102,9 @@ class UploadPlan(BaseModel):
     mp4: str
     txt: str | None = None  # v1 folders have no TXT source
     thumbnail: str | None = None  # a v1 Short may have no thumbnail
+    # Caption files to upload, by language tag; empty when there are none or uploading
+    # captions is turned off.
+    captions: dict[str, str] = Field(default_factory=dict)
     metadata: GeneratedMetadata
     publish_at: datetime | None
     privacy_status: str = "private"

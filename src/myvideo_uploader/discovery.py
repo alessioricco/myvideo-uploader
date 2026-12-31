@@ -14,6 +14,7 @@ CONTENT_SUFFIXES = {".mp4", ".txt", ".json", *SUPPORTED_THUMBNAILS}
 V1_METADATA = "metadata.json"
 V1_READY = "ready.json"
 V1_VIDEO = "video.mp4"
+V1_CAPTIONS = "captions"
 V1_THUMBNAILS = ("thumbnail.jpg", "thumbnail.jpeg", "thumbnail.png")
 
 
@@ -97,9 +98,22 @@ def _v1_folder(selected: Path, folder: Path, explicit_category: str | None) -> C
         mp4=[video] if video.is_file() else [],
         thumbnails=[folder / name for name in V1_THUMBNAILS if (folder / name).is_file()],
         json_files=[folder / V1_METADATA],
+        captions=_v1_captions(folder),
         category=category or _resolve_category(selected, folder, explicit_category, None),
         playlist_id=metadata.playlist_id if metadata else None,
         v1_metadata=metadata,
+    )
+
+
+def _v1_captions(folder: Path) -> list[Path]:
+    """The files in a v1 folder's captions/, sorted. Validation checks their names."""
+    captions = folder / V1_CAPTIONS
+    if not captions.is_dir():
+        return []
+    return sorted(
+        item
+        for item in captions.iterdir()
+        if item.is_file() and not _is_hidden(item) and item.suffix.lower() in {".vtt", ".srt"}
     )
 
 

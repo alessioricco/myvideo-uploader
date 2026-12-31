@@ -104,12 +104,24 @@ def test_execute_retries_server_errors_but_not_quota() -> None:
 class _Credentials:
     """Stands in for google.oauth2.credentials.Credentials."""
 
-    def __init__(self, label: str, valid: bool = False, refresh_error: bool = False):
+    def __init__(
+        self,
+        label: str,
+        valid: bool = False,
+        refresh_error: bool = False,
+        scopes: tuple[str, ...] = (),
+    ):
+        from myvideo_uploader.youtube_client import UPLOAD_SCOPES
+
         self.label = label
+        self.scopes = set(scopes or UPLOAD_SCOPES)
         self.valid = valid
         self.expired = not valid
         self.refresh_token = "refresh"
         self.refresh_error = refresh_error
+
+    def has_scopes(self, scopes) -> bool:
+        return set(scopes) <= self.scopes
 
     def refresh(self, request) -> None:
         if self.refresh_error:
@@ -140,10 +152,13 @@ def oauth(tmp_path, monkeypatch):
     monkeypatch.setattr(
         creds_module.Credentials,
         "from_authorized_user_file",
-        classmethod(lambda cls, path, scopes: state["saved"]),
+        classmethod(lambda cls, path, scopes=None: state["saved"]),
     )
 
     class Flow:
+        def __init__(self, scopes):
+            state["requested"] = list(scopes)
+
         def run_local_server(self, port):
             state["browser"] += 1
             return _Credentials("new", valid=True)
@@ -151,7 +166,7 @@ def oauth(tmp_path, monkeypatch):
     monkeypatch.setattr(
         flow_module.InstalledAppFlow,
         "from_client_secrets_file",
-        classmethod(lambda cls, path, scopes: Flow()),
+        classmethod(lambda cls, path, scopes: Flow(scopes)),
     )
     monkeypatch.setattr(discovery, "build", lambda *args, **kwargs: object())
     return state, token, secrets
@@ -201,3 +216,36 @@ def test_failed_browser_sign_in_keeps_the_old_token(oauth, monkeypatch):
     with pytest.raises(KeyboardInterrupt):
         YouTubeAdapter(secrets, token, notify=lambda m: None).authenticate()
     assert token.read_text() == '{"label": "old"}'
+
+
+def test_turning_on_captions_asks_for_the_extra_permission_once(oauth):
+    from myvideo_uploader.youtube_client import CAPTIONS_SCOPE, NEW_SCOPE_MESSAGE, YouTubeAdapter
+
+    state, token, secrets = oauth
+    state["saved"] = _Credentials("old", valid=True)  # granted before captions existed
+    messages: list[str] = []
+    YouTubeAdapter(secrets, token, notify=messages.append, captions=True).authenticate()
+    assert state["browser"] == 1
+    assert messages == [NEW_SCOPE_MESSAGE]
+    assert CAPTIONS_SCOPE in state["requested"]
+    assert '"new"' in token.read_text()
+
+
+def test_a_token_with_the_captions_permission_is_kept(oauth):
+    from myvideo_uploader.youtube_client import CAPTIONS_SCOPE, UPLOAD_SCOPES, YouTubeAdapter
+
+    state, token, secrets = oauth
+    state["saved"] = _Credentials("old", valid=True, scopes=(*UPLOAD_SCOPES, CAPTIONS_SCOPE))
+    messages: list[str] = []
+    YouTubeAdapter(secrets, token, notify=messages.append, captions=True).authenticate()
+    assert state["browser"] == 0
+    assert messages == []
+
+
+def test_captions_off_does_not_ask_for_the_extra_permission(oauth):
+    from myvideo_uploader.youtube_client import YouTubeAdapter
+
+    state, token, secrets = oauth
+    state["saved"] = _Credentials("old", valid=True)
+    YouTubeAdapter(secrets, token, notify=lambda m: None).authenticate()
+    assert state["browser"] == 0

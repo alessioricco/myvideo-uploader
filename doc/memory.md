@@ -120,9 +120,12 @@ This is a local operator tool. It discovers content, validates it, plans metadat
   `uncertain`.
 - An `uncertain` item whose stored schedule has passed cannot be retried or re-uploaded without
   manual database intervention.
-- Captions in v1 folders are not uploaded yet: `captions.insert` needs the `youtube.force-ssl`
-  scope, which changes the consent screen. The audit that blocked it has passed; it waits for the
-  owner's go-ahead, behind a config flag.
+- Captions in v1 folders upload by default (`[youtube] upload_captions`, default true). The
+  `youtube.force-ssl` scope is requested only by a run with caption tracks to send; a stored
+  token without it then triggers one new browser sign-in. Tracks are stored per language in `captions_json` (schema 4). A caption
+  insert is not idempotent: only 429/5xx are retried, and a dropped connection marks the track
+  `uncertain`, retried only with `--allow-uncertain-retry`. Track name is empty, so the player
+  shows the language alone.
 - Thumbnail uploads retry dropped connections; playlist inserts retry only 429/5xx, because
   re-sending an insert after a lost reply could add the video twice.
 

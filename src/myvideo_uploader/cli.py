@@ -19,10 +19,12 @@ from .workflow import (
     ItemOutcome,
     RunInterrupted,
     build_plans,
+    captions_to_send,
     describe_prior,
     execute_retry,
     execute_uploads,
     find_already_uploaded,
+    load_captions,
     only_errors,
     parse_video_id,
     record_manual_upload,
@@ -246,6 +248,7 @@ def plan(
         raise typer.Exit(code=2) from exc
 
     payload = [item.model_dump(mode="json") for item in plans]
+    folders_by_path = {str(folder.folder): folder for folder in to_plan}
     if json_output:
         typer.echo(
             json.dumps(
@@ -272,6 +275,7 @@ def plan(
             typer.echo(f"  title: {item['metadata']['title']}")
             typer.echo(f"  tags: {', '.join(item['metadata']['tags']) or 'none'}")
             typer.echo(f"  thumbnail: {item['thumbnail'] or 'none'}")
+            typer.echo(f"  captions: {_plan_captions_text(item, folders_by_path)}")
             typer.echo(f"  playlist: {item['playlist_id'] or 'none'}")
             typer.echo(f"  youtube category: {item['metadata']['youtube_category_id']}")
             typer.echo(f"  publish_at: {item['publish_at'] or 'not scheduled'}")
@@ -283,7 +287,25 @@ def plan(
         raise typer.Exit(code=2)
 
 
-def _make_client(app_config: AppConfig) -> YouTubeClient:
+def _status_captions_text(item: dict) -> str:
+    tracks = load_captions(item)
+    if not tracks:
+        return ""
+    return " captions=" + ",".join(f"{lang}:{t['state']}" for lang, t in sorted(tracks.items()))
+
+
+def _plan_captions_text(item: dict, folders_by_path: dict[str, ContentFolder]) -> str:
+    if item["captions"]:
+        return ", ".join(sorted(item["captions"]))
+    folder = folders_by_path.get(item["folder"])
+    if folder and folder.captions:
+        names = ", ".join(path.name for path in folder.captions)
+        return f"{names} (not uploaded: [youtube] upload_captions is off)"
+    return "none"
+
+
+def _make_client(app_config: AppConfig, captions: bool = False) -> YouTubeClient:
+    """`captions`: this run will upload caption tracks, so ask for that permission too."""
     from .youtube_client import YouTubeAdapter
 
     return YouTubeAdapter(
@@ -291,6 +313,7 @@ def _make_client(app_config: AppConfig) -> YouTubeClient:
         app_config.youtube.token_file,
         notify=lambda message: typer.echo(message, err=True),
         progress=UploadProgress(),
+        captions=captions,
     )
 
 
@@ -425,7 +448,7 @@ def upload(
         "No video will be made public by this tool."
     )
 
-    client = _make_client(app_config)
+    client = _make_client(app_config, captions=any(plan.captions for plan in plans))
     logged_in = _authenticate_or_exit(client, app_config)
     store = StateStore(app_config.state.database_path)
     run_id = store.create_run(
@@ -480,6 +503,7 @@ def status(
                     f"  {item['folder_path']}: {item['status']} "
                     f"video={item['youtube_video_id'] or 'none'} "
                     f"thumbnail={item['thumbnail_state']} playlist={item['playlist_state']}"
+                    + _status_captions_text(item)
                 )
         if not status_rows:
             typer.echo("No runs found.")
@@ -560,11 +584,14 @@ def retry(
                 if blocker:
                     action = f"blocked: {blocker}"
                 elif not item["youtube_video_id"]:
-                    action = "would re-upload video, then thumbnail/playlist"
+                    action = "would re-upload video, then thumbnail/captions/playlist"
                 else:
                     steps = []
                     if item["thumbnail_state"] != "uploaded":
                         steps.append("thumbnail")
+                    left = captions_to_send(load_captions(item), allow_uncertain_retry)
+                    if left:
+                        steps.append("captions " + ", ".join(left))
                     if item["playlist_id"] and item["playlist_state"] != "inserted":
                         steps.append("playlist")
                     action = "would retry " + (", ".join(steps) or "nothing")
@@ -580,7 +607,11 @@ def retry(
         typer.echo("Live retry refused: pass --yes to confirm.", err=True)
         raise typer.Exit(code=2)
 
-    client = _make_client(app_config)
+    client = _make_client(
+        app_config,
+        captions=app_config.youtube.upload_captions
+        and any(captions_to_send(load_captions(item), True) for item in pending),
+    )
     logged_in = _authenticate_or_exit(client, app_config)
     if recorded_ids and logged_in.id not in recorded_ids:
         typer.echo(
