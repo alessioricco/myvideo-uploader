@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -420,6 +421,80 @@ def execute_uploads(
         raise RunInterrupted(outcomes) from exc
     store.update_run_status(run_id, run_status(outcomes))
     return outcomes
+
+
+VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
+VIDEO_ID_IN_URL = re.compile(r"(?:youtu\.be/|[?&]v=|/video/|/shorts/|/live/)([A-Za-z0-9_-]{11})")
+
+
+def parse_video_id(value: str) -> str:
+    """A YouTube video ID, given as the ID itself or inside a watch, youtu.be, Shorts or
+    YouTube Studio link. Raises ValueError otherwise."""
+    value = value.strip()
+    if VIDEO_ID.fullmatch(value):
+        return value
+    match = VIDEO_ID_IN_URL.search(value)
+    if match:
+        return match.group(1)
+    raise ValueError(
+        f"Not a YouTube video ID or link: {value!r} (an ID has 11 letters, digits, - or _)"
+    )
+
+
+def record_manual_upload(
+    folder: ContentFolder, video_id: str, store: StateStore, channel_name: str | None
+) -> tuple[str, str]:
+    """Record a folder that was uploaded by hand as completed with this video ID. Local only.
+
+    Refuses a folder (or identical content) already recorded for this channel. Returns
+    (run_id, item_id)."""
+    key = str(folder.folder)
+    if folder.layout == "v1" and not (folder.folder / "ready.json").is_file():
+        raise ValueError(f"{key}: not sealed (no ready.json), so its content cannot be identified")
+    fingerprint = folder_fingerprint(folder)
+    existing = store.find_prior_upload(key, fingerprint, channel_name)
+    if existing:
+        raise ValueError(
+            f"{key}: already recorded as video {existing['youtube_video_id'] or 'unknown'} "
+            f"(run {existing['run_id']}); use `forget` first to replace it"
+        )
+    metadata: dict = {}
+    provenance = None
+    if folder.layout == "v1" and folder.v1_metadata is not None:
+        meta = folder.v1_metadata
+        metadata = {
+            "title": meta.title,
+            "description": sf.final_description(meta),
+            "tags": list(meta.tags),
+            "language": meta.language,
+            "made_for_kids": meta.made_for_kids,
+            "contains_synthetic_media": meta.contains_synthetic_media,
+        }
+        provenance = v1_provenance(folder).model_dump()
+    run_id = store.create_run("manual", dry_run=False, channel_name=channel_name)
+    item_id = store.create_item(
+        run_id,
+        key,
+        fingerprint,
+        folder.category,
+        None,
+        metadata,
+        None,
+        "completed",
+        provenance=provenance,
+    )
+    store.update_item(
+        item_id,
+        "completed",
+        youtube_video_id=video_id,
+        thumbnail_state="manual",
+        playlist_state="manual",
+    )
+    store.add_event(
+        run_id, item_id, "manual_record", "success", "uploaded by hand; recorded with mark-uploaded"
+    )
+    store.update_run_status(run_id, "completed")
+    return run_id, item_id
 
 
 def run_status(outcomes: list[ItemOutcome]) -> str:

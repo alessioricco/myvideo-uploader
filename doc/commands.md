@@ -15,7 +15,7 @@ Only `upload --yes` and `retry --yes` contact YouTube. Everything else is local.
 |---|---|---|
 | `--config PATH` | all | Configuration file. Default: `myvideo-uploader.toml` in the current folder. |
 | `--category NAME` | discover, validate, plan, upload | Category to use when it cannot be read from the folder path. |
-| `--channel NAME` | plan, upload, retry, forget | Channel profile from `[channels.NAME]`. Required for plan and upload when channels are configured. |
+| `--channel NAME` | plan, upload, retry, forget, mark-uploaded | Channel profile from `[channels.NAME]`. Required for plan and upload when channels are configured. |
 | `--json` | discover, validate, plan, status | Machine-readable output. |
 | `-h`, `--help` | all | Show the command's options and exit. |
 
@@ -120,6 +120,24 @@ again: useful when testing. Without `--yes` it only lists what would be removed.
 - It lists the video IDs that stay on YouTube. Uploading the folder again creates a new,
   separate video; delete the old one in YouTube Studio if you do not want two.
 - `--channel NAME` removes only that channel profile's records of the folder.
+
+## mark-uploaded
+
+```bash
+myvideo-uploader mark-uploaded --folder PATH --video-id ID [--config PATH] [--channel NAME]
+```
+
+Records a folder you uploaded by hand (for example in YouTube Studio) as uploaded, so `plan`
+and `upload` skip it from now on, also when the same files are copied to another folder.
+
+- `--video-id` takes the ID (`dQw4w9WgXcQ`) or a link to the video: `youtu.be/…`,
+  `watch?v=…`, `/shorts/…` or a YouTube Studio link.
+- `--channel NAME` is required when channels are configured: a folder counts as uploaded only
+  for that channel.
+- Local only: it never contacts YouTube and does not check that the video exists.
+- It writes an upload record marked "by hand". A v1 folder must be sealed.
+- If the folder is already recorded for that channel, it refuses; `forget` removes the record
+  first if you need to change it.
 
 ## Upload records
 

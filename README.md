@@ -124,6 +124,7 @@ myvideo-uploader retry --run-id RUN_ID --yes
 myvideo-uploader retry --folder content/science/black-holes --yes
 myvideo-uploader forget --folder content/science/black-holes          # preview
 myvideo-uploader forget --folder content/science/black-holes --yes    # allow re-uploading
+myvideo-uploader mark-uploaded --folder content/science/quantum --video-id VIDEO_ID  # uploaded by hand
 ```
 
 With several channels configured under `[channels.NAME]`, choose one per run; each channel has its

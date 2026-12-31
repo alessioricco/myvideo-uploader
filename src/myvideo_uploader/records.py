@@ -101,6 +101,9 @@ def render_record(item: dict, run: dict | None, events: list[dict]) -> str:
         if run.get("channel_id"):
             channel += f" ({run['channel_id']})"
         rows += [("Channel", channel), ("Run", run["id"])]
+    manual = bool(run and run.get("kind") == "manual")
+    if manual:
+        rows.append(("Uploaded", "by hand; recorded with mark-uploaded"))
     rows.append(("Folder", folder))
     if provenance.get("provider") == "serendipity-format":
         rows.append(("Layout", f"serendipity-format v1, made by {provenance.get('producer')}"))
@@ -120,7 +123,7 @@ def render_record(item: dict, run: dict | None, events: list[dict]) -> str:
         if seconds and seconds >= 1:
             rows.append(("Average speed", f"{size * 8 / seconds / 1_000_000:.1f} Mbit/s"))
     rows += [
-        ("Privacy", "private"),
+        ("Privacy", "as set by hand in YouTube Studio" if manual else "private"),
         ("Publish at", item.get("publish_at") or "not scheduled"),
         ("Category", item.get("category") or "none"),
         ("YouTube category ID", metadata.get("youtube_category_id", "")),

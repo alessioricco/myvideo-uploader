@@ -41,6 +41,8 @@ This is a local operator tool. It discovers content, validates it, plans metadat
   (default `.myvideo-uploader/uploads/`), rewritten after each upload or retry. Never written
   inside content folders (that would break the rule above and a v1 folder's seal), never read
   back, and a failure to write one never fails an upload.
+- `mark-uploaded` records a hand-made upload as a run of kind `manual` with one completed
+  item (thumbnail and playlist state `manual`), so duplicate detection skips the folder.
 - `forget --folder` deletes a folder's items, their events and emptied runs from the database
   (preview without `--yes`). It never contacts YouTube or deletes files; it appends a
   "Forgotten" note to the records, which keep the old video ID.

@@ -171,7 +171,8 @@ def test_forget_with_nothing_recorded(content_folder, config_file):
 
 
 @pytest.mark.parametrize(
-    "command", ["discover", "validate", "plan", "upload", "status", "retry", "forget"]
+    "command",
+    ["discover", "validate", "plan", "upload", "status", "retry", "forget", "mark-uploaded"],
 )
 def test_every_command_has_short_help(command):
     result = run(command, "-h")
@@ -184,3 +185,77 @@ def test_top_level_short_help():
     result = run("-h")
     assert result.exit_code == 0
     assert "forget" in result.output
+
+
+def test_mark_uploaded_makes_upload_skip_the_folder(content_folder, config_file, fake):
+    result = run(
+        "mark-uploaded",
+        "--folder",
+        str(content_folder),
+        "--config",
+        str(config_file),
+        "--video-id",
+        "https://youtu.be/abcDEF12345?si=x",
+    )
+    assert result.exit_code == 0, result.output
+    assert "as video abcDEF12345" in result.output
+    (row,) = items(config_file)
+    assert row["status"] == "completed" and row["youtube_video_id"] == "abcDEF12345"
+    text = records(config_file)[0].read_text()
+    assert "by hand; recorded with mark-uploaded" in text
+
+    upload = run("upload", str(content_folder), "--config", str(config_file), "--yes")
+    assert "skipped (duplicate)" in upload.output
+    assert fake.kinds() == []
+    status = run("retry", "--folder", str(content_folder), "--config", str(config_file), "--yes")
+    assert "Nothing to retry" in status.output
+
+
+def test_mark_uploaded_refuses_twice_and_forget_undoes_it(content_folder, config_file):
+    args = ("mark-uploaded", "--folder", str(content_folder), "--config", str(config_file))
+    assert run(*args, "--video-id", "abcDEF12345").exit_code == 0
+    again = run(*args, "--video-id", "zzzDEF12345")
+    assert again.exit_code == 2
+    assert "already recorded as video abcDEF12345" in again.output
+    run("forget", "--folder", str(content_folder), "--config", str(config_file), "--yes")
+    assert run(*args, "--video-id", "zzzDEF12345").exit_code == 0
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "abcDEF12345",
+        "https://www.youtube.com/watch?v=abcDEF12345&t=3",
+        "https://youtube.com/shorts/abcDEF12345",
+        "https://studio.youtube.com/video/abcDEF12345/edit",
+    ],
+)
+def test_video_id_from_links(value):
+    from myvideo_uploader.workflow import parse_video_id
+
+    assert parse_video_id(value) == "abcDEF12345"
+
+
+def test_mark_uploaded_rejects_a_bad_id(content_folder, config_file):
+    result = run(
+        "mark-uploaded",
+        "--folder",
+        str(content_folder),
+        "--config",
+        str(config_file),
+        "--video-id",
+        "not-an-id",
+    )
+    assert result.exit_code == 2
+    assert "Not a YouTube video ID" in result.output
+    assert not (config_file.parent / "state").exists()
+
+
+def test_mark_uploaded_needs_a_channel_when_channels_are_configured(content_folder, tmp_path):
+    config_file = tmp_path / "channels.toml"
+    config_file.write_text(
+        '[state]\ndatabase_path = "state/state.sqlite3"\n[channels.one]\nhandle = "@x"\n'
+    )
+    args = ("mark-uploaded", "--folder", str(content_folder), "--config", str(config_file))
+    assert run(*args, "--video-id", "abcDEF12345").exit_code == 3
+    assert run(*args, "--video-id", "abcDEF12345", "--channel", "one").exit_code == 0

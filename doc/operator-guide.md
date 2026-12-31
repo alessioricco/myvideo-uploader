@@ -390,6 +390,15 @@ it manually in YouTube Studio after checking it doesn't already exist.
 The state database is what prevents duplicate uploads. If you delete it, the tool no longer knows
 which folders were already uploaded, and running `upload` again will upload them again.
 
+If you upload a video by hand in YouTube Studio, tell the tool, or it will upload the folder
+again:
+
+```bash
+myvideo-uploader mark-uploaded --folder PATH --video-id VIDEO_ID --channel NAME
+```
+
+The video ID is the part after `youtu.be/` (a full link works too).
+
 To upload one folder again on purpose (for example while testing), don't edit or delete the
 database: use `forget`. It shows what it would remove, and removes it only with `--yes`:
 
