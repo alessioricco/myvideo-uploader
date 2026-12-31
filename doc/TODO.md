@@ -67,7 +67,7 @@ Not started; order is not a priority ranking.
 - [ ] Try one real private upload with a serendipity-format v1 folder; so far v1 reading, the upload
   records and `forget` are tested only with a fake YouTube connection.
 - [ ] Remove the legacy folder layout once every producer writes serendipity-format v1.
-- [ ] Show upload progress for large files.
+- [x] Show upload progress for large files (sent, total, speed, time left).
 - [ ] Quota-aware batches: estimate API units per run and stop before the daily quota.
 - [ ] Resolve `uncertain` uploads automatically by looking the video up on the channel.
 - [ ] Check processing status after upload and report failed or rejected processing.

@@ -299,6 +299,9 @@ During a live run each folder ends with one line, followed by a summary:
 Exit codes: `0` all good · `1` some items failed · `2` invalid input or usage · `3` configuration
 or login problem · `4` interrupted or uncertain, needs your attention.
 
+While a video is sent you see a progress line, for example
+`uploading: 7.8 GB of 26.0 GB (30%) · 112 Mbit/s · about 23 min left`.
+
 Each uploaded item also gets a readable record in `.myvideo-uploader/uploads/` (one Markdown
 file: video ID and Studio link, when, how long, file size, title, tags, description, events).
 Open it in any editor; the run's output ends with the folder's path.

@@ -76,7 +76,9 @@ myvideo-uploader upload PATH [--config PATH] [--category NAME] [--channel NAME]
 ```
 
 Uploads every valid, not-yet-uploaded folder as a **private** video, then sets the thumbnail and
-adds it to the playlist. After each folder, a readable record is written to the uploads folder
+adds it to the playlist. While a video is sent, a progress line shows how much is sent, the
+speed, and the time left (on a terminal it is rewritten in place; in a log, one line every
+10%). After each folder, a readable record is written to the uploads folder
 (see [Upload records](#upload-records)).
 
 | Option | Meaning |
