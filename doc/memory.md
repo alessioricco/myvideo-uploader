@@ -76,6 +76,9 @@ This is a local operator tool. It discovers content, validates it, plans metadat
   profile configured, each folder needs a channel from `channel.md` or `--channel`. Runs store `channel_name` and `channel_id`
   (schema v3); dedup is per channel (runs without a channel match every channel); `retry` uses
   the original run's channel and refuses a login whose channel ID differs.
+- A live run whose sign-in is for another channel than the profile's handle exits 3 and deletes
+  that profile's token file, so the next run opens the browser again (the message names the
+  handle to pick). Nothing is uploaded first.
 - `channel.md` (serendipity-format SPEC 7, library >= 1.1.0) is resolved by `routing.py` from the
   fixed `[content] root` down (never the run's path, so one folder still sees the files above
   it). Handle -> profile by `AppConfig.channel_for_handle`; unknown handle or a bad file =

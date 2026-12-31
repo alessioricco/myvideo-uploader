@@ -392,6 +392,7 @@ def _make_client(app_config: AppConfig, captions: bool = False) -> YouTubeClient
         notify=lambda message: typer.echo(message, err=True),
         progress=UploadProgress(),
         captions=captions,
+        channel_hint=app_config.youtube.expected_channel,
     )
 
 
@@ -406,10 +407,13 @@ def _authenticate_or_exit(client: YouTubeClient, app_config: AppConfig) -> Chann
     typer.echo(f"YouTube channel: {channel.describe()}")
     expected = app_config.youtube.expected_channel
     if expected and not channel.matches(expected):
+        # A sign-in for the wrong channel is useless to this profile and would make every
+        # later run refuse too: throw it away, so the next run opens the browser again.
+        app_config.youtube.token_file.unlink(missing_ok=True)
         typer.echo(
-            f"Refusing: logged into {channel.describe()}, but expected_channel is {expected}. "
-            f"Delete {app_config.youtube.token_file} and run again to log in with the right "
-            "account and channel.",
+            f"Refusing: signed in as {channel.describe()}, but this channel profile is "
+            f"{expected}. Nothing was uploaded, and that sign-in was discarded. Run again; in "
+            f"the browser, pick {expected} on the 'Choose an account or brand account' screen.",
             err=True,
         )
         raise typer.Exit(code=3)

@@ -249,3 +249,14 @@ def test_captions_off_does_not_ask_for_the_extra_permission(oauth):
     state["saved"] = _Credentials("old", valid=True)
     YouTubeAdapter(secrets, token, notify=lambda m: None).authenticate()
     assert state["browser"] == 0
+
+
+def test_browser_sign_in_names_the_channel_to_pick(oauth):
+    from myvideo_uploader.youtube_client import YouTubeAdapter
+
+    state, token, secrets = oauth
+    token.unlink()
+    messages: list[str] = []
+    YouTubeAdapter(secrets, token, notify=messages.append, channel_hint="@Brand").authenticate()
+    assert state["browser"] == 1
+    assert any("pick @Brand" in message for message in messages)

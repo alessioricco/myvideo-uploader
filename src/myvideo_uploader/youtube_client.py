@@ -110,12 +110,15 @@ class YouTubeAdapter:
         notify: Callable[[str], None] | None = None,
         progress: Callable[[int, int], None] | None = None,
         captions: bool = False,
+        channel_hint: str | None = None,
     ):
         """`progress(sent_bytes, total_bytes)` is called as the video upload advances.
-        `captions` asks for the extra permission that uploading caption tracks needs."""
+        `captions` asks for the extra permission that uploading caption tracks needs.
+        `channel_hint` (a handle) is named in the browser sign-in message."""
         self.client_secrets_file = client_secrets_file
         self.token_file = token_file
         self.scopes = [*UPLOAD_SCOPES, *([CAPTIONS_SCOPE] if captions else [])]
+        self.channel_hint = channel_hint
         self._youtube = None
         self._progress = progress
         self._notify = notify or (lambda message: print(message, file=sys.stderr))
@@ -156,6 +159,11 @@ class YouTubeAdapter:
                 if not self.client_secrets_file.is_file():
                     raise RuntimeError(
                         f"YouTube client secrets file not found: {self.client_secrets_file}"
+                    )
+                if self.channel_hint:
+                    self._notify(
+                        "In the browser, after choosing the Google account, pick "
+                        f"{self.channel_hint} on the 'Choose an account or brand account' screen."
                     )
                 flow = InstalledAppFlow.from_client_secrets_file(
                     str(self.client_secrets_file), scopes

@@ -122,7 +122,8 @@ myvideo-uploader upload content/alien --channel serendipity --yes
   channel** on the "Choose an account or brand account" screen. The login is saved in
   `.myvideo-uploader/tokens/NAME.json`, so each channel logs in once.
 - Every live run prints the channel it is logged into and stops (exit 3) if it is not the
-  channel's `handle`. To fix a wrong pick, delete that channel's token file and run again.
+  channel's `handle`. A sign-in for the wrong channel is discarded by itself: run again and pick
+  the channel named in the message.
 - Once `[channels]` exists, a folder with neither a `channel.md` channel nor `--channel` is
   refused, so a run never guesses.
 - Each channel uses only its own playlists; the global `[playlists]` table is ignored.
